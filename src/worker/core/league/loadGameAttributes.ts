@@ -77,6 +77,9 @@ const loadGameAttributes = async () => {
 					"numActiveTeams",
 					(await idb.cache.teams.getAll()).filter((t) => !t.disabled).length,
 				);
+			} else if (key === "contractClauses") {
+				// Leagues created before clauses existed keep their contracts as they are, even though new hockey leagues default to true
+				g.setWithoutSavingToDB(key, false);
 			} else if (
 				key === "numGamesPlayoffSeries" &&
 				Object.hasOwn(g, "numPlayoffRounds")

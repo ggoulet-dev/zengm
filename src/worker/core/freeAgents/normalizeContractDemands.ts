@@ -8,6 +8,8 @@ import { last, orderBy } from "../../../common/utils.ts";
 import { bySport, isSport } from "../../../common/sportFunctions.ts";
 import { choice, randInt, shuffle, uniform } from "../../../common/random.ts";
 import { getRfaRightsTid, RFA_DEMAND_FACTOR } from "./rfa.hockey.ts";
+import { clausesEnabled, genClauseDemand } from "../player/clause.hockey.ts";
+import { isOnFarm } from "../team/farm.hockey.ts";
 
 const TEMP = 0.35;
 const LEARNING_RATE = 0.5;
@@ -408,6 +410,14 @@ const normalizeContractDemands = async ({
 	const minNewContractExp =
 		g.get("season") + g.get("minContractLength") + offset;
 
+	// Rostered players only: the farm makes the value distribution bimodal
+	const clausePool = clausesEnabled()
+		? playersAll
+				.filter((p) => p.tid >= 0 && !isOnFarm(p))
+				.map((p) => p.valueNoPot)
+				.sort((a, b) => a - b)
+		: [];
+
 	for (const info of playerInfosToUpdate) {
 		const p = info.p;
 
@@ -470,6 +480,15 @@ const normalizeContractDemands = async ({
 		};
 		if (p.tid === PLAYER.FREE_AGENT && p.contract.exp < minNewContractExp) {
 			p.contract.exp = minNewContractExp;
+		}
+
+		const clause = genClauseDemand(
+			p,
+			{ exp: p.contract.exp, rookie: !!labelAsRookieContract },
+			clausePool,
+		);
+		if (clause) {
+			p.contract.clause = clause;
 		}
 
 		if (labelAsRookieContract) {

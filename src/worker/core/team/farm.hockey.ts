@@ -5,6 +5,7 @@ import {
 	FARM_ELIGIBLE_MAX_CAREER_GP,
 } from "../../../common/constants.hockey.ts";
 import { g } from "../../util/index.ts";
+import { hasActiveClause } from "../player/clause.hockey.ts";
 import type { Player } from "../../../common/types.ts";
 
 export const farmEnabled = () => isSport("hockey") && g.get("farmSystem");
@@ -40,9 +41,17 @@ export const isFarmEligible = (
 };
 
 // Injured players can't be assigned to the farm, which also stops teams from
-// burying injuries to free up active roster spots (no IR in v1).
-export const canSendDown = (p: Pick<Player, "born" | "stats" | "injury">) =>
-	isFarmEligible(p) && p.injury.gamesRemaining === 0;
+// burying injuries to free up active roster spots (no IR in v1). A no-movement
+// clause also blocks it.
+export const canSendDown = (
+	p: Pick<
+		Player,
+		"born" | "stats" | "injury" | "contract" | "ratings" | "rfaTid" | "value"
+	>,
+) =>
+	isFarmEligible(p) &&
+	p.injury.gamesRemaining === 0 &&
+	!hasActiveClause(p, "NMC");
 
 // Salary cap charge of a contract [thousands]. Farm players get NHL-style
 // buried-contract relief: only the portion above FARM_CAP_RELIEF counts.

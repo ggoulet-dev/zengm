@@ -426,3 +426,36 @@ export const FARM_STATS_SV_MIN = 0.875;
 export const FARM_STATS_SV_MAX = 0.935;
 export const FARM_STATS_SHOTS_MIN = 22;
 export const FARM_STATS_SHOTS_MAX = 34;
+
+// Contract clauses (NTC/M-NTC/NMC): minimum contract length that can carry a clause
+export const CLAUSE_MIN_YEARS = 2;
+
+// Clause demand tiers: percentile of valueNoPot among rostered players at or above which a player asks for each clause (checked best first)
+export const CLAUSE_TIER_PCT = {
+	NMC: 0.92,
+	NTC: 0.78,
+	MNTC: 0.6,
+};
+
+// Salary premium (fraction) the user pays to sign a player without the clause he asks for
+export const CLAUSE_WAIVE_PREMIUM = {
+	NMC: 0.1,
+	NTC: 0.07,
+	MNTC: 0.04,
+};
+
+// Logistic threshold on the destination score: higher means the player is pickier about accepting a trade
+export const CLAUSE_CONSENT_THRESHOLD = {
+	NTC: 1,
+	NMC: 2,
+};
+
+// Trade value penalty (fraction of the salary cap) for a contract carrying a clause
+export const CLAUSE_VALUE_PENALTY = {
+	NMC: 0.02,
+	NTC: 0.0125,
+	MNTC: 0.005,
+};
+
+// Fraction of teams on a M-NTC player's no-trade list
+export const CLAUSE_MNTC_LIST_FRACTION = 1 / 3;

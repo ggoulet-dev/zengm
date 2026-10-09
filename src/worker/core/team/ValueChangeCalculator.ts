@@ -1,4 +1,6 @@
 import { PHASE } from "../../../common/constants.ts";
+import { CLAUSE_VALUE_PENALTY } from "../../../common/constants.hockey.ts";
+import { clausesEnabled } from "../player/clause.hockey.ts";
 import { draft, player, team, trade } from "../index.ts";
 import { idb } from "../../db/index.ts";
 import { g, helpers, local } from "../../util/index.ts";
@@ -140,7 +142,14 @@ const getContractValue = (
 			: normalizedValue) -
 			MIN_VALUE);
 
-	const contractValue = expectedAmount - normalizedContractAmount;
+	// Hockey: a clause makes the contract less flexible, for whoever holds it
+	const clausePenalty =
+		clausesEnabled() && contract.clause
+			? CLAUSE_VALUE_PENALTY[contract.clause]
+			: 0;
+
+	const contractValue =
+		expectedAmount - normalizedContractAmount - clausePenalty;
 
 	// Don't let contract value exceed 0.1, it's just a small boost or a big penalty
 	return Math.min(contractValue, 0.1);

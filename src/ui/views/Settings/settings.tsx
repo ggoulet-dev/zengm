@@ -1339,6 +1339,25 @@ export const settings: Setting[] = (
 		},
 		{
 			category: "Contracts",
+			key: "contractClauses",
+			name: "No-Trade Clauses",
+			godModeRequired: "existingLeagueOnly",
+			descriptionLong: (
+				<>
+					NHL-style no-trade (NTC), modified no-trade (M-NTC) and no-movement
+					(NMC) clauses. Top players ask for a clause when they sign, and it
+					takes effect at age 27 or 7 accrued seasons. A player with an active
+					NTC or NMC must consent to a trade based on how attractive the
+					destination is, and a M-NTC player refuses trades to the teams on his
+					list. A NMC also stops a player from being sent to the farm and forces
+					his team to protect him in an expansion draft. You can decline to
+					include a clause when signing a player, for a salary premium.
+				</>
+			),
+			type: "bool",
+		},
+		{
+			category: "Contracts",
 			key: "playerMoodTraits",
 			name: "Player Mood Traits",
 			godModeRequired: "existingLeagueOnly",

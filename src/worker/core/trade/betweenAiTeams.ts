@@ -2,6 +2,8 @@ import { idb } from "../../db/index.ts";
 import { g, local } from "../../util/index.ts";
 import isUntradable from "./isUntradable.ts";
 import makeItWork from "./makeItWork.ts";
+import { filterConsenting } from "./clauseConsent.hockey.ts";
+import type { ConsentCache } from "./clauseConsent.hockey.ts";
 import processTrade from "./processTrade.ts";
 import summary from "./summary.ts";
 import type { TradeTeams } from "../../../common/types.ts";
@@ -115,9 +117,14 @@ const attempt = async (
 		otherTid = choice(otherTids);
 	}
 
-	const players = (
-		await idb.cache.players.indexGetAll("playersByTid", tid)
-	).filter((p) => !isUntradable(p).untradable);
+	const consentCache: ConsentCache = new Map();
+	const players = await filterConsenting(
+		(await idb.cache.players.indexGetAll("playersByTid", tid)).filter(
+			(p) => !isUntradable(p).untradable,
+		),
+		otherTid,
+		consentCache,
+	);
 	const draftPicks = await idb.cache.draftPicks.indexGetAll(
 		"draftPicksByTid",
 		tid,
@@ -201,6 +208,7 @@ const attempt = async (
 		holdUserConstant: false,
 		maxAssetsToAdd: 5,
 		valueChangeCalculator,
+		consentCache,
 	});
 
 	if (!teams) {
@@ -217,7 +225,7 @@ const attempt = async (
 		return false;
 	}
 
-	const tradeSummary = await summary(teams);
+	const tradeSummary = await summary(teams, consentCache);
 
 	if (tradeSummary.warning) {
 		return false;

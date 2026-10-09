@@ -60,6 +60,13 @@ const processTrade = async (
 
 			p.ptModifier = 1; // Reset
 
+			// A M-NTC player who accepted a trade to a listed team has waived it
+			if (p.contract.noTradeTids?.includes(p.tid)) {
+				p.contract.noTradeTids = p.contract.noTradeTids.filter(
+					(tid) => tid !== p.tid,
+				);
+			}
+
 			if (duringSeason) {
 				// If two players being traded for each other have the same jersey number, that shouldn't be treated as conflict and they should be able to keep their jersey numbers - that's what the pids[k] part does.
 				// Recompute this for every player, otherwise two incoming players could pick the same jersey number.

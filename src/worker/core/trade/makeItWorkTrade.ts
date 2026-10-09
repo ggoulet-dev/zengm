@@ -4,6 +4,7 @@ import makeItWork from "./makeItWork.ts";
 import summary from "./summary.ts";
 import get from "./get.ts";
 import { ValueChangeCalculator } from "../team/ValueChangeCalculator.ts";
+import type { ConsentCache } from "./clauseConsent.hockey.ts";
 
 /**
  * Make a trade work
@@ -17,9 +18,11 @@ const makeItWorkTrade = async () => {
 	const tr = await get();
 	const teams0 = tr.teams;
 	const valueChangeCalculator = new ValueChangeCalculator();
+	const consentCache: ConsentCache = new Map();
 	const teams = await makeItWork(helpers.deepCopy(teams0), {
 		holdUserConstant: false,
 		valueChangeCalculator,
+		consentCache,
 	});
 
 	if (!teams) {
@@ -31,7 +34,7 @@ const makeItWorkTrade = async () => {
 		};
 	}
 
-	const s = await summary(teams); // Store AI's proposed trade in database, if it's different
+	const s = await summary(teams, consentCache); // Store AI's proposed trade in database, if it's different
 
 	let updated = false;
 

@@ -4,10 +4,17 @@ import { idb } from "../../db/index.ts";
 import { g, helpers } from "../../util/index.ts";
 import type {
 	Conditions,
+	ContractClause,
 	Negotiation,
 	PlayerContract,
 } from "../../../common/types.ts";
 import { PHASE } from "../../../common/constants.ts";
+import { CLAUSE_MIN_YEARS } from "../../../common/constants.hockey.ts";
+import {
+	clausesEnabled,
+	contractYears,
+	waivePremiumAmount,
+} from "../player/clause.hockey.ts";
 import { getRfaRightsTid } from "../freeAgents/rfa.hockey.ts";
 import {
 	findCompensationPicks,
@@ -28,12 +35,14 @@ const accept = async ({
 	negotiation,
 	amount,
 	exp,
+	clause: clauseInput,
 	dryRun,
 	conditions,
 }: {
 	negotiation: Negotiation;
 	amount: number;
 	exp: number;
+	clause?: ContractClause;
 	dryRun?: boolean;
 	conditions?: Conditions;
 }) => {
@@ -73,16 +82,46 @@ const accept = async ({
 		return "Invalid pid";
 	}
 
+	// Only the clause he asks for can be included; leaving it out is the premium option
+	if (clauseInput !== undefined && clauseInput !== p.contract.clause) {
+		return "Invalid contract clause.";
+	}
+
+	// Short contracts and leagues without clauses never carry one
+	const clauseApplies =
+		clausesEnabled() &&
+		p.contract.clause !== undefined &&
+		contractYears(exp) >= CLAUSE_MIN_YEARS;
+	const clause = clauseApplies ? clauseInput : undefined;
+
 	// Make sure the user didn't do something in another tab to change the willingness to negotiate, such as trading away players
 	const mood = await player.moodInfo(p, g.get("userTid"));
 	if (!mood.willing) {
 		return "Player is no longer willing to negotiate.";
 	}
 
+	// Signing without the clause he asks for costs a premium, whoever calls this
+	if (clauseApplies && clause === undefined) {
+		const minAmount = waivePremiumAmount(
+			mood.contractAmount,
+			p.contract.clause!,
+			p.moodTraits,
+		);
+		if (amount < minAmount) {
+			return `${p.firstName} ${p.lastName} won't sign without his clause for less than ${helpers.formatCurrency(
+				minAmount / 1000,
+				"M",
+			)} per year.`;
+		}
+	}
+
 	const contract: PlayerContract = {
 		amount,
 		exp,
 	};
+	if (clause !== undefined) {
+		contract.clause = clause;
+	}
 	if (p.contract.rookie && g.get("phase") === PHASE.RESIGN_PLAYERS) {
 		// Not sure if the phase condition is necessary. The purpose of this is for hard cap rookies with rookie contract scale.
 		contract.rookie = true;

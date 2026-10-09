@@ -58,6 +58,12 @@ import createGameAttributes from "./createGameAttributes.ts";
 import initRandomDebutsForRandomPlayersLeague from "./initRandomDebutsForRandomPlayersLeague.ts";
 import setRepeatSeason from "./setRepeatSeason.ts";
 import processPlayerNewLeague from "./processPlayerNewLeague.ts";
+import {
+	clausesEnabled,
+	genClauseDemand,
+	genNoTradeTids,
+} from "../player/clause.hockey.ts";
+import { isOnFarm } from "../team/farm.hockey.ts";
 import remove from "./remove.ts";
 import { TOO_MANY_TEAMS_TOO_SLOW } from "../season/getInitialNumGamesConfDivSettings.ts";
 import { DEFAULT_LEVEL, amountToLevel } from "../../../common/budgetLevels.ts";
@@ -1060,6 +1066,11 @@ const finalizeActivePlayers = async ({
 		await idb.cache.players.put(p);
 	}
 
+	// Roster files without any clause data get clauses imputed from the demand rule
+	const fileHasClauses = players1.some(
+		(p) => p.tid >= 0 && p.contract.clause !== undefined,
+	);
+
 	const pidsToNormalize = players1
 		.filter((p) => p.contract.temp)
 		.map((p) => p.pid);
@@ -1107,6 +1118,14 @@ const finalizeActivePlayers = async ({
 		}
 	}
 
+	const imputeClauses = clausesEnabled() && fileHasPlayers && !fileHasClauses;
+	const clausePool = imputeClauses
+		? players
+				.filter((p) => p.tid >= 0 && !isOnFarm(p))
+				.map((p) => p.valueNoPot)
+				.sort((a, b) => a - b)
+		: [];
+
 	for (const p of players) {
 		if (p.tid >= 0 && p.salaries.length === 0) {
 			player.setContract(p, p.contract, true);
@@ -1115,6 +1134,26 @@ const finalizeActivePlayers = async ({
 		if ((p as any).rookieContract) {
 			p.contract.rookie = true;
 			delete (p as any).rookieContract;
+		}
+
+		if (imputeClauses && p.tid >= 0 && p.contract.clause === undefined) {
+			const clause = genClauseDemand(
+				p,
+				{ exp: p.contract.exp, rookie: !!p.contract.rookie },
+				clausePool,
+			);
+			if (clause) {
+				p.contract.clause = clause;
+			}
+		}
+
+		if (
+			clausesEnabled() &&
+			p.tid >= 0 &&
+			p.contract.clause === "MNTC" &&
+			!p.contract.noTradeTids
+		) {
+			p.contract.noTradeTids = await genNoTradeTids(p, p.tid);
 		}
 
 		delete p.contract.temp;

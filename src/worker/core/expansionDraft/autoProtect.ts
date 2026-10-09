@@ -2,6 +2,13 @@ import { idb } from "../../db/index.ts";
 import { g } from "../../util/index.ts";
 import { PHASE } from "../../../common/constants.ts";
 import { orderBy } from "../../../common/utils.ts";
+import { hasActiveClause } from "../player/clause.hockey.ts";
+
+// Hockey: players with a no-movement clause must be protected
+export const getNmcPids = async (tid: number) => {
+	const players = await idb.cache.players.indexGetAll("playersByTid", tid);
+	return players.filter((p) => hasActiveClause(p, "NMC")).map((p) => p.pid);
+};
 
 const autoProtect = async (tid: number): Promise<number[]> => {
 	const expansionDraft = g.get("expansionDraft");
@@ -22,10 +29,17 @@ const autoProtect = async (tid: number): Promise<number[]> => {
 		// Make sure maxNumCanProtect is never negative
 		0,
 	);
-	const pids = orderBy(players, "valueFuzz", "desc")
-		.slice(0, maxNumCanProtext)
+	const nmcPids = players
+		.filter((p) => hasActiveClause(p, "NMC"))
 		.map((p) => p.pid);
-	return pids;
+	const pids = orderBy(
+		players.filter((p) => !nmcPids.includes(p.pid)),
+		"valueFuzz",
+		"desc",
+	)
+		.slice(0, Math.max(0, maxNumCanProtext - nmcPids.length))
+		.map((p) => p.pid);
+	return [...nmcPids, ...pids];
 };
 
 export default autoProtect;

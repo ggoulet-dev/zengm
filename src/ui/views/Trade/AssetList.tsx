@@ -34,6 +34,17 @@ const genPlayerRows = (
 	challengeNoRatings: boolean,
 ) => {
 	return players.map((p) => {
+		const nameCell = wrappedPlayerNameLabels({
+			pid: p.pid,
+			injury: p.injury,
+			jerseyNumber: p.jerseyNumber,
+			skills: p.ratings.skills,
+			defaultWatch: p.watch,
+			firstName: p.firstName,
+			firstNameShort: p.firstNameShort,
+			lastName: p.lastName,
+		});
+
 		return {
 			key: p.pid,
 			data: [
@@ -57,16 +68,19 @@ const genPlayerRows = (
 						handleToggle(userOrOther, "player", "exclude", p.pid);
 					}}
 				/>,
-				wrappedPlayerNameLabels({
-					pid: p.pid,
-					injury: p.injury,
-					jerseyNumber: p.jerseyNumber,
-					skills: p.ratings.skills,
-					defaultWatch: p.watch,
-					firstName: p.firstName,
-					firstNameShort: p.firstNameShort,
-					lastName: p.lastName,
-				}),
+				{
+					...nameCell,
+					value: (
+						<>
+							{nameCell.value}
+							{p.clauseRefusal ? (
+								<span className="badge bg-danger ms-1" title={p.clauseRefusal}>
+									Refuses
+								</span>
+							) : null}
+						</>
+					),
+				},
 				p.ratings.pos,
 				p.age,
 				!challengeNoRatings ? p.ratings.ovr : null,
@@ -77,7 +91,8 @@ const genPlayerRows = (
 			],
 			classNames: {
 				"table-danger": (p.excluded || p.untradable) && !p.included,
-				"table-success": p.included,
+				"table-warning": !!p.clauseRefusal && !p.excluded && !p.untradable,
+				"table-success": p.included && !p.clauseRefusal,
 			},
 		};
 	});

@@ -18,6 +18,7 @@ import { getCols } from "../../common/getCols.ts";
 
 const PlayerList = ({
 	updateProtectedPids,
+	forcedPids,
 	numPerTeam,
 	numRemaining,
 	players,
@@ -25,7 +26,7 @@ const PlayerList = ({
 	stats,
 	tid,
 	upcomingFreeAgentsText,
-}: Pick<View<"protectPlayers">, "players" | "stats"> & {
+}: Pick<View<"protectPlayers">, "forcedPids" | "players" | "stats"> & {
 	updateProtectedPids: (newProtectedPids: number[]) => void;
 	numPerTeam: number;
 	numRemaining: number;
@@ -58,9 +59,16 @@ const PlayerList = ({
 				<input
 					className="form-check-input"
 					type="checkbox"
-					title={p.untradableMsg}
+					title={
+						forcedPids.includes(p.pid)
+							? "No-movement clause: must be protected"
+							: p.untradableMsg
+					}
 					checked={protectedPids.includes(p.pid)}
-					disabled={numRemaining <= 0 && !protectedPids.includes(p.pid)}
+					disabled={
+						forcedPids.includes(p.pid) ||
+						(numRemaining <= 0 && !protectedPids.includes(p.pid))
+					}
 					onChange={() => {
 						if (!protectedPids.includes(p.pid)) {
 							updateProtectedPids([...protectedPids, p.pid]);
@@ -149,6 +157,7 @@ const PlayerList = ({
 const ProtectPlayers = ({
 	expansionDraft,
 	expansionTeam,
+	forcedPids,
 	nextPhase,
 	players,
 	stats,
@@ -163,7 +172,12 @@ const ProtectPlayers = ({
 		"userTids",
 	]);
 
-	const protectedPids = expansionDraft.protectedPids[userTid] ?? [];
+	const protectedPids = [
+		...new Set([
+			...(expansionDraft.protectedPids[userTid] ?? []),
+			...forcedPids,
+		]),
+	];
 
 	const maxNumCanProtext = Math.max(
 		Math.min(
@@ -171,8 +185,9 @@ const ProtectPlayers = ({
 			players.length - (expansionDraft.numPerTeam ?? 0),
 		),
 
-		// Make sure maxNumCanProtect is never negative
+		// Make sure maxNumCanProtect is never negative, and that forced protections always fit
 		0,
+		forcedPids.length,
 	);
 
 	const numRemaining = maxNumCanProtext - protectedPids.length;
@@ -283,6 +298,7 @@ const ProtectPlayers = ({
 				) : (
 					<PlayerList
 						updateProtectedPids={updateProtectedPids}
+						forcedPids={forcedPids}
 						numPerTeam={expansionDraft.numPerTeam}
 						numRemaining={numRemaining}
 						players={players}

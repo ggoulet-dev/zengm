@@ -2,6 +2,7 @@ import { g, helpers } from "../util/index.ts";
 import { idb } from "../db/index.ts";
 import { bySport } from "../../common/sportFunctions.ts";
 import addFirstNameShort from "../util/addFirstNameShort.ts";
+import { getNmcPids } from "../core/expansionDraft/autoProtect.ts";
 
 const updateProtectPlayers = async () => {
 	const expansionDraft = g.get("expansionDraft");
@@ -36,6 +37,7 @@ const updateProtectPlayers = async () => {
 	});
 
 	let players: any[] = [];
+	let forcedPids: number[] = [];
 	const expansionTeam = expansionDraft.expansionTids.includes(g.get("userTid"));
 
 	if (!expansionTeam) {
@@ -44,6 +46,7 @@ const updateProtectPlayers = async () => {
 			"playersByTid",
 			g.get("userTid"),
 		);
+		forcedPids = await getNmcPids(g.get("userTid"));
 		players = addFirstNameShort(
 			await idb.getCopies.playersPlus(playersAll, {
 				attrs: [
@@ -72,6 +75,7 @@ const updateProtectPlayers = async () => {
 	return {
 		expansionDraft,
 		expansionTeam,
+		forcedPids,
 		nextPhase: g.get("nextPhase"),
 		players,
 		stats,

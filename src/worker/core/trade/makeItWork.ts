@@ -7,6 +7,8 @@ import { COMPOSITE_WEIGHTS, POSITIONS } from "../../../common/constants.ts";
 import { isSport } from "../../../common/sportFunctions.ts";
 import { last } from "../../../common/utils.ts";
 import type { ValueChangeCalculator } from "../team/ValueChangeCalculator.ts";
+import { filterConsenting } from "./clauseConsent.hockey.ts";
+import type { ConsentCache } from "./clauseConsent.hockey.ts";
 
 export type LookingFor = {
 	positions: Set<string>;
@@ -41,14 +43,16 @@ const tryAddAsset = async (
 	prevDv: number,
 	firstTry: boolean,
 	lookingFor?: LookingFor,
+	consentCache?: ConsentCache,
 ): Promise<TradeTeams | undefined> => {
 	let assets: Asset[] = [];
 
 	if (!holdUserConstant) {
 		// Get all players not in userPids
-		const players = await idb.cache.players.indexGetAll(
-			"playersByTid",
-			teams[0].tid,
+		const players = await filterConsenting(
+			await idb.cache.players.indexGetAll("playersByTid", teams[0].tid),
+			teams[1].tid,
+			consentCache,
 		);
 
 		for (const p of players) {
@@ -71,9 +75,10 @@ const tryAddAsset = async (
 	}
 
 	// Get all players not in otherPids
-	const players = await idb.cache.players.indexGetAll(
-		"playersByTid",
-		teams[1].tid,
+	const players = await filterConsenting(
+		await idb.cache.players.indexGetAll("playersByTid", teams[1].tid),
+		teams[0].tid,
+		consentCache,
 	);
 
 	// If lookingFor is set, make sure first asset added is from one of the requested positions only
@@ -349,11 +354,13 @@ const makeItWork = async (
 		lookingFor,
 		maxAssetsToAdd = Infinity,
 		valueChangeCalculator,
+		consentCache,
 	}: {
 		holdUserConstant: boolean;
 		lookingFor?: LookingFor;
 		maxAssetsToAdd?: number;
 		valueChangeCalculator: ValueChangeCalculator;
+		consentCache?: ConsentCache;
 	},
 ): Promise<TradeTeams | undefined> => {
 	let initialSign: -1 | 1;
@@ -386,6 +393,7 @@ const makeItWork = async (
 			prevDv,
 			added === 0,
 			lookingFor,
+			consentCache,
 		);
 
 		if (!newTeams) {
@@ -439,6 +447,7 @@ const makeItWork = async (
 						holdUserConstant,
 						maxAssetsToAdd: newMaxAssetsToAdd,
 						valueChangeCalculator,
+						consentCache,
 					});
 				}
 				return newTeams;

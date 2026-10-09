@@ -10,6 +10,9 @@ import { last, orderBy } from "../../../common/utils.ts";
 import isUntradable from "./isUntradable.ts";
 import { bySport } from "../../../common/sportFunctions.ts";
 import { capHit } from "../team/farm.hockey.ts";
+import { clausesEnabled } from "../player/clause.hockey.ts";
+import { decideTradeConsent } from "./clauseConsent.hockey.ts";
+import type { ConsentCache } from "./clauseConsent.hockey.ts";
 
 // Minimum number of players a team must keep at each position for a trade to be allowed. Goalies are strict (nobody else can play there), skater positions are looser since the depth chart can shift players around.
 const MIN_PLAYERS_BY_POS = bySport<Record<string, number> | undefined>({
@@ -40,7 +43,10 @@ const getTeamOvr = async (playersRaw: Player[]) => {
  * @param {Array.<Object>} teams Array of objects containing the assets for the two teams in the trade. The first object is for the user's team and the second is for the other team. Values in the objects are tid (team ID), pids (player IDs) and dpids (draft pick IDs).
  * @return {Promise.Object} Resolves to an object contianing the trade summary.
  */
-const summary = async (teams: TradeTeams): Promise<TradeSummary> => {
+const summary = async (
+	teams: TradeTeams,
+	consentCache?: ConsentCache,
+): Promise<TradeSummary> => {
 	const tids = [teams[0].tid, teams[1].tid] as const;
 	const pids = [teams[0].pids, teams[1].pids] as const;
 	const dpids = [teams[0].dpids, teams[1].dpids] as const;
@@ -235,6 +241,26 @@ const summary = async (teams: TradeTeams): Promise<TradeSummary> => {
 				s.warning = `This trade is not allowed because it would leave the ${
 					s.teams[i].name
 				} with too few players at: ${problems.join(", ")}.`;
+				break;
+			}
+		}
+	}
+
+	// Hockey contract clauses: a player with an active clause must agree to the destination
+	if (!s.warning && clausesEnabled()) {
+		for (const i of [0, 1] as const) {
+			const j = i === 0 ? 1 : 0;
+			const outgoing = rostersBefore[i].filter(
+				(p) => pids[i].includes(p.pid) && !isUntradable(p).untradable,
+			);
+			for (const p of outgoing) {
+				const consent = await decideTradeConsent(p, tids[j], consentCache);
+				if (!consent.ok) {
+					s.warning = consent.msg;
+					break;
+				}
+			}
+			if (s.warning) {
 				break;
 			}
 		}

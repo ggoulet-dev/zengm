@@ -7,6 +7,8 @@ import summary from "../core/trade/summary.ts";
 import { augmentOffers } from "../api/index.ts";
 import { shuffle, uniformSeed, choice } from "../../common/random.ts";
 import { ValueChangeCalculator } from "../core/team/ValueChangeCalculator.ts";
+import { filterConsenting } from "../core/trade/clauseConsent.hockey.ts";
+import type { ConsentCache } from "../core/trade/clauseConsent.hockey.ts";
 
 const getOffers = async (seed: number) => {
 	const NUM_OFFERS = 5;
@@ -34,21 +36,27 @@ const getOffers = async (seed: number) => {
 	const offers: TradeTeams[] = [];
 
 	const valueChangeCalculator = new ValueChangeCalculator();
+	const consentCache: ConsentCache = new Map();
 
 	for (const t of teams) {
+		const teamPlayers = await filterConsenting(players, t.tid, consentCache);
+
 		for (let i = 0; i < NUM_TRIES_PER_TEAM; i++) {
 			const seedBase = seed + NUM_TRIES_PER_TEAM * t.tid + i;
 			const r = uniformSeed(seedBase);
 			const pids: number[] = [];
 			const dpids: number[] = [];
 
-			if ((r < 0.7 || draftPicks.length === 0) && players.length > 0) {
+			if ((r < 0.7 || draftPicks.length === 0) && teamPlayers.length > 0) {
 				// Weight by player value - good player more likely to be in trade
-				pids.push(choice(players, (p) => p.value, seedBase + 1).pid);
-			} else if ((r < 0.85 || players.length === 0) && draftPicks.length > 0) {
+				pids.push(choice(teamPlayers, (p) => p.value, seedBase + 1).pid);
+			} else if (
+				(r < 0.85 || teamPlayers.length === 0) &&
+				draftPicks.length > 0
+			) {
 				dpids.push(choice(draftPicks, undefined, seedBase + 2).dpid);
-			} else {
-				pids.push(choice(players, (p) => p.value, seedBase + 3).pid);
+			} else if (teamPlayers.length > 0) {
+				pids.push(choice(teamPlayers, (p) => p.value, seedBase + 3).pid);
 				dpids.push(choice(draftPicks, undefined, seedBase + 4).dpid);
 			}
 
@@ -73,6 +81,7 @@ const getOffers = async (seed: number) => {
 				holdUserConstant: false,
 				maxAssetsToAdd: 5,
 				valueChangeCalculator,
+				consentCache,
 			});
 
 			if (!teams) {
@@ -89,7 +98,7 @@ const getOffers = async (seed: number) => {
 				continue;
 			}
 
-			const tradeSummary = await summary(teams);
+			const tradeSummary = await summary(teams, consentCache);
 
 			// Try to find a no warning one
 			if (tradeSummary.warning && i < NUM_TRIES_PER_TEAM - 1) {

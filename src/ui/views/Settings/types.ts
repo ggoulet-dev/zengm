@@ -141,6 +141,7 @@ export type Key =
 	| "fightFactor"
 	| "rfa"
 	| "farmSystem"
+	| "contractClauses"
 	| "maxContracts"
 	| "giveawayFactor"
 	| "takeawayFactor"

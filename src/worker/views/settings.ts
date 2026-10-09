@@ -136,6 +136,7 @@ type Key =
 	| "fightFactor"
 	| "rfa"
 	| "farmSystem"
+	| "contractClauses"
 	| "maxContracts"
 	| "giveawayFactor"
 	| "takeawayFactor"
@@ -362,6 +363,7 @@ const updateSettings = async (inputs: unknown, updateEvents: UpdateEvents) => {
 			fightFactor: g.get("fightFactor"),
 			rfa: g.get("rfa"),
 			farmSystem: g.get("farmSystem"),
+			contractClauses: g.get("contractClauses"),
 			maxContracts: g.get("maxContracts"),
 			giveawayFactor: g.get("giveawayFactor"),
 			takeawayFactor: g.get("takeawayFactor"),

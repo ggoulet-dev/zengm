@@ -1,6 +1,7 @@
 import { g, helpers } from "../../util/index.ts";
 import { league } from "../index.ts";
 import { PHASE } from "../../../common/constants.ts";
+import { getNmcPids } from "./autoProtect.ts";
 
 const updateProtectedPids = async (tid: number, protectedPids: number[]) => {
 	const expansionDraft = helpers.deepCopy(g.get("expansionDraft"));
@@ -11,7 +12,9 @@ const updateProtectedPids = async (tid: number, protectedPids: number[]) => {
 		throw new Error("Invalid expansion draft phase");
 	}
 
-	expansionDraft.protectedPids[tid] = protectedPids;
+	expansionDraft.protectedPids[tid] = [
+		...new Set([...protectedPids, ...(await getNmcPids(tid))]),
+	];
 
 	await league.setGameAttributes({ expansionDraft });
 };

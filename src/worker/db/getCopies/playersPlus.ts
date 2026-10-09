@@ -13,6 +13,10 @@ import { idb } from "../index.ts";
 import { bySport, isSport } from "../../../common/sportFunctions.ts";
 import { actualPhase } from "../../util/actualPhase.ts";
 import { last } from "../../../common/utils.ts";
+import {
+	clausesEnabled,
+	isClauseActive,
+} from "../../core/player/clause.hockey.ts";
 
 type PlayersPlusOptionsRequired = Required<
 	Omit<
@@ -225,6 +229,15 @@ const processAttrs = (
 			) {
 				output.contract = helpers.deepCopy(p.contract);
 				output.contract.amount /= 1000; // [millions of dollars]
+				if (p.contract.clause !== undefined) {
+					if (clausesEnabled()) {
+						output.contract.clauseActive = p.tid >= 0 && isClauseActive(p);
+					} else {
+						// Leftover clauses are inert when the setting is off, so don't show them
+						delete output.contract.clause;
+						delete output.contract.noTradeTids;
+					}
+				}
 			} else {
 				output.contract = {
 					amount: getSalary(),

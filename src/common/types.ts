@@ -561,6 +561,7 @@ export type GameAttributesLeague = {
 	challengeThanosMode: number;
 	thanosCooldownEnd: number | undefined;
 	confs: NonEmptyArray<Conf>;
+	contractClauses: boolean;
 	daysLeft: number;
 	defaultStadiumCapacity: number;
 	dh: "all" | "none" | number[];
@@ -1090,9 +1091,13 @@ export type PhaseReturn = {
 	updateEvents?: UpdateEvents;
 };
 
+export type ContractClause = "NTC" | "MNTC" | "NMC";
+
 export type PlayerContract = {
 	amount: number;
 	exp: number;
+	clause?: ContractClause; // Hockey; while a free agent this is his demand, like amount and exp
+	noTradeTids?: number[]; // M-NTC only: teams he refuses a trade to; generated at signing, follows the player
 	rookie?: true; // If present, this is a rookie contract. Could be either a rookie scale auto sign, or negotiated.
 	rookieResign?: true; // Should only be present during re-signing phase for guys re-signing after rookie contracts, otherwise can't identify if previous contract was a rookie contract cause it's overwritten!
 };

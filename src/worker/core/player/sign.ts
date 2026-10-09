@@ -5,6 +5,7 @@ import type { Phase, Player, PlayerContract } from "../../../common/types.ts";
 import genJerseyNumber from "./genJerseyNumber.ts";
 import setJerseyNumber from "./setJerseyNumber.ts";
 import { isSport } from "../../../common/sportFunctions.ts";
+import { clausesEnabled, genNoTradeTids } from "./clause.hockey.ts";
 
 const sign = async (
 	p: Player,
@@ -38,6 +39,9 @@ const sign = async (
 	score = Math.round(helpers.bound(score, 0, Infinity));
 
 	setContract(p, contract, true);
+	if (clausesEnabled() && contract.clause === "MNTC" && !contract.noTradeTids) {
+		contract.noTradeTids = await genNoTradeTids(p, tid);
+	}
 	const resigning =
 		(phase === PHASE.RESIGN_PLAYERS && p.draft.year !== g.get("season")) ||
 		rfaResign;

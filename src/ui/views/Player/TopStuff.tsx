@@ -18,6 +18,7 @@ import { ButtonGroup, Dropdown, DropdownButton } from "react-bootstrap";
 import { CountryFlag } from "../../components/CountryFlag.tsx";
 import { InjuryIcon } from "../../components/InjuryIcon.tsx";
 import { SkillsBlock } from "../../components/SkillsBlock.tsx";
+import { ClauseBadge } from "../../components/contract.tsx";
 import { Mood } from "../../components/Mood.tsx";
 import { PlayerPicture } from "../../components/PlayerPicture.tsx";
 import { JerseyNumber } from "../../components/JerseyNumber.tsx";
@@ -376,6 +377,7 @@ const TopStuff = ({
 				{freeAgent ? "Asking for" : "Contract"}:{" "}
 				{amount !== undefined ? helpers.formatCurrency(amount, "M") : "???"}/yr
 				{exp !== undefined ? ` thru ${exp}` : null}
+				<ClauseBadge contract={player.contract} />
 				<br />
 			</>
 		);

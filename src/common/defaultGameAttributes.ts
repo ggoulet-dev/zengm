@@ -135,6 +135,7 @@ const gameAttributesKeysSportSpecific = {
 		"fightFactor",
 		"rfa",
 		"farmSystem",
+		"contractClauses",
 		"maxContracts",
 		"giveawayFactor",
 		"takeawayFactor",
@@ -237,6 +238,7 @@ export const defaultGameAttributes: GameAttributesLeagueWithHistory = {
 	rookiesCanRefuse: true,
 	rfa: false,
 	farmSystem: false,
+	contractClauses: false,
 	maxContracts: 50,
 
 	pace: 100,
@@ -483,7 +485,8 @@ export const hockeyOverrides: Partial<GameAttributesLeagueWithHistory> =
 				pointsFormula: wrapFromStart(DEFAULT_POINTS_FORMULA),
 				playoffsNumTeamsDiv: wrapFromStart(3),
 				playIn: false,
-				draftPickAutoContractPercent: 10,
+				// NHL entry-level cap (~$1M) relative to a 20% max contract
+				draftPickAutoContractPercent: 4.8,
 				draftPickAutoContractRounds: 2,
 				rookieContractLengths: [3],
 				pace: 1,
@@ -491,6 +494,7 @@ export const hockeyOverrides: Partial<GameAttributesLeagueWithHistory> =
 				shootoutRounds: wrapFromStart(3),
 				rfa: true,
 				farmSystem: true,
+				contractClauses: true,
 				maxContracts: 50,
 			}
 		: {};

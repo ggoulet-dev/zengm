@@ -7,7 +7,48 @@ type ContractPlayer = {
 	draft: {
 		year: number;
 	};
-	contract: PlayerContract;
+	contract: PlayerContract & { clauseActive?: boolean };
+};
+
+const CLAUSE_LABELS = {
+	NTC: "NTC",
+	MNTC: "M-NTC",
+	NMC: "NMC",
+};
+
+const CLAUSE_TITLES = {
+	NTC: "No-trade clause",
+	MNTC: "Modified no-trade clause",
+	NMC: "No-movement clause",
+};
+
+export const ClauseBadge = ({ contract }: Pick<ContractPlayer, "contract">) => {
+	const { teamInfoCache } = useLocal(["teamInfoCache"]);
+
+	const { clause, clauseActive, noTradeTids } = contract;
+	if (clause === undefined) {
+		return null;
+	}
+
+	let title = CLAUSE_TITLES[clause];
+	if (clause === "MNTC" && noTradeTids && noTradeTids.length > 0) {
+		title += ` (${noTradeTids.map((tid) => teamInfoCache[tid]?.abbrev).join(", ")})`;
+	}
+	if (!clauseActive) {
+		title += " - activates at 27 or 7 accrued seasons";
+	}
+
+	return (
+		<span
+			className={clsx(
+				"badge ms-1",
+				clauseActive ? "bg-danger" : "bg-secondary",
+			)}
+			title={title}
+		>
+			{CLAUSE_LABELS[clause]}
+		</span>
+	);
 };
 
 const useJustDrafted = (p: ContractPlayer) => {
@@ -61,21 +102,24 @@ export const ContractExp = ({
 	const expiring = season === p.contract.exp;
 
 	return (
-		<span
-			className={clsx({
-				"fst-italic": justDrafted,
-				"fw-bold": expiring,
-			})}
-			title={
-				justDrafted
-					? NON_GUARANTEED_CONTRACT_TEXT
-					: expiring
-						? "Expiring contract"
-						: undefined
-			}
-		>
-			{override ?? p.contract.exp}
-		</span>
+		<>
+			<span
+				className={clsx({
+					"fst-italic": justDrafted,
+					"fw-bold": expiring,
+				})}
+				title={
+					justDrafted
+						? NON_GUARANTEED_CONTRACT_TEXT
+						: expiring
+							? "Expiring contract"
+							: undefined
+				}
+			>
+				{override ?? p.contract.exp}
+			</span>
+			<ClauseBadge contract={p.contract} />
+		</>
 	);
 };
 

@@ -173,6 +173,8 @@ const decideMatchAi = async (
 				...p.contract,
 				amount: contract.amount,
 				exp: contract.exp,
+				clause: contract.clause,
+				noTradeTids: contract.noTradeTids,
 			},
 		},
 	});

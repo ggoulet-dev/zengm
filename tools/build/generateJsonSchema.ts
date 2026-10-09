@@ -378,6 +378,15 @@ export const generateJsonSchema = (sport: Sport | "test") => {
 					exp: {
 						type: "number",
 					},
+					clause: {
+						enum: ["NTC", "MNTC", "NMC"],
+					},
+					noTradeTids: {
+						type: "array",
+						items: {
+							type: "integer",
+						},
+					},
 					rookie: {
 						const: true,
 					},
@@ -1426,6 +1435,9 @@ export const generateJsonSchema = (sport: Sport | "test") => {
 						type: "boolean",
 					},
 					farmSystem: {
+						type: "boolean",
+					},
+					contractClauses: {
 						type: "boolean",
 					},
 					maxContracts: {

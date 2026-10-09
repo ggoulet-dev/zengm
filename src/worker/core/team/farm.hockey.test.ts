@@ -41,6 +41,8 @@ const makeP = ({
 			})),
 		],
 		injury: { type: "Healthy", gamesRemaining },
+		contract: { amount: 1000, exp: 2030 },
+		ratings: [{ pos: "C" }],
 	}) as any;
 
 beforeEach(() => {
@@ -99,6 +101,16 @@ describe("canSendDown", () => {
 
 		const healthy = makeP({ age: 20 });
 		assert.strictEqual(canSendDown(healthy), true);
+	});
+
+	test("an active no-movement clause blocks it, a dormant one doesn't", () => {
+		const withClause = (age: number) => ({
+			...makeP({ age }),
+			contract: { amount: 1000, exp: 2030, clause: "NMC" as const },
+		});
+
+		assert.strictEqual(canSendDown(withClause(28)), false);
+		assert.strictEqual(canSendDown(withClause(23)), true);
 	});
 });
 

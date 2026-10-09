@@ -6,6 +6,9 @@ import type { TradeSummary, TradeTeams } from "../../common/types.ts";
 import addFirstNameShort from "../util/addFirstNameShort.ts";
 import { orderBy } from "../../common/utils.ts";
 import { ValueChangeCalculator } from "../core/team/ValueChangeCalculator.ts";
+import { clausesEnabled } from "../core/player/clause.hockey.ts";
+import { decideTradeConsent } from "../core/trade/clauseConsent.hockey.ts";
+import type { ConsentCache } from "../core/trade/clauseConsent.hockey.ts";
 
 const getSummaryTeam = (summary: TradeSummary, i: 0 | 1) => {
 	return {
@@ -204,6 +207,28 @@ const updateTrade = async () => {
 			};
 		}),
 	);
+
+	// Hockey contract clauses: flag players who would refuse this trade, whether or not they're included yet
+	if (clausesEnabled()) {
+		const consentCache: ConsentCache = new Map();
+		const annotate = async (
+			roster: typeof userRoster,
+			rosterAll: typeof userRosterAll,
+			toTid: number,
+		) => {
+			for (const p of roster) {
+				const raw = rosterAll.find((p2) => p2.pid === p.pid);
+				const consent = raw
+					? await decideTradeConsent(raw, toTid, consentCache)
+					: undefined;
+				if (consent && !consent.ok) {
+					p.clauseRefusal = consent.msg;
+				}
+			}
+		};
+		await annotate(userRoster, userRosterAll, otherTid);
+		await annotate(otherRoster, otherRosterAll, g.get("userTid"));
+	}
 
 	const summary = await getSummary(teams); // Always run this, for multi team mode
 

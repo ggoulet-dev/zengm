@@ -68,6 +68,7 @@ import {
 	type ScheduledEventTeamInfo,
 	type ScheduleGameWithoutKey,
 	type Conf,
+	type ContractClause,
 	type Div,
 	type DunkAttempt,
 	type AllStarPlayer,
@@ -146,6 +147,9 @@ import getWinner from "../../common/getWinner.ts";
 import formatScoreWithShootout from "../../common/formatScoreWithShootout.ts";
 import { getStats } from "../../common/advancedPlayerSearch.ts";
 import type { LookingFor } from "../core/trade/makeItWork.ts";
+import { hasActiveClause } from "../core/player/clause.hockey.ts";
+import { filterConsenting } from "../core/trade/clauseConsent.hockey.ts";
+import type { ConsentCache } from "../core/trade/clauseConsent.hockey.ts";
 import type { LookingForState } from "../../ui/views/TradingBlock/useLookingForState.ts";
 import { getPlayer } from "../views/player.ts";
 import type { NoteInfo } from "../../ui/views/Player/Note.tsx";
@@ -186,10 +190,12 @@ const acceptContractNegotiation = async (
 		pid,
 		amount,
 		exp,
+		clause,
 	}: {
 		pid: number;
 		amount: number;
 		exp: number;
+		clause?: ContractClause;
 	},
 	conditions: Conditions,
 ) => {
@@ -202,6 +208,7 @@ const acceptContractNegotiation = async (
 		negotiation,
 		amount,
 		exp,
+		clause,
 		conditions,
 	});
 
@@ -1891,6 +1898,13 @@ const getNegotiationProps = async (pid: number) => {
 			exp: p.contract.exp,
 		},
 		p.ratings.ovr,
+		p2.contract.clause !== undefined
+			? {
+					clause: p2.contract.clause,
+					moodTraits: p2.moodTraits,
+					name: p.name,
+				}
+			: undefined,
 	);
 	if (contractOptions.length === 0 && g.get("phase") === PHASE.RESIGN_PLAYERS) {
 		const t = await idb.cache.teams.get(userTid);
@@ -2246,8 +2260,21 @@ const getOffers = async (
 	const offers = [];
 
 	const valueChangeCalculator = new ValueChangeCalculator();
+	const consentCache: ConsentCache = new Map();
+	const userPlayers = (
+		await Promise.all(userPids.map((pid) => idb.cache.players.get(pid)))
+	).filter((p) => p !== undefined);
 
 	for (const tid of tids) {
+		// A player on the block with a clause that refuses this team gets no offer from it
+		if (
+			tid !== g.get("userTid") &&
+			(await filterConsenting(userPlayers, tid, consentCache)).length <
+				userPlayers.length
+		) {
+			continue;
+		}
+
 		const teams: TradeTeams = [
 			{
 				tid: g.get("userTid"),
@@ -2271,6 +2298,7 @@ const getOffers = async (
 				maxAssetsToAdd: 4 + userPids.length + userDpids.length,
 				lookingFor,
 				valueChangeCalculator,
+				consentCache,
 			});
 
 			if (teams2) {
@@ -3242,6 +3270,9 @@ const setFarmStatus = async (pids: number[], toFarm: boolean) => {
 			if (p.injury.gamesRemaining > 0) {
 				return `${p.firstName} ${p.lastName} is injured and can't be sent down`;
 			}
+			if (hasActiveClause(p, "NMC")) {
+				return `${p.firstName} ${p.lastName} has a no-movement clause and can't be sent down`;
+			}
 		}
 	} else {
 		const numActive = (
@@ -3866,6 +3897,7 @@ const reSignAll = async (players: any[]) => {
 					negotiation,
 					amount: p.mood.user.contractAmount,
 					exp: p.contract.exp,
+					clause: p.contract.clause,
 				});
 
 				if (errorMsg !== undefined && errorMsg) {

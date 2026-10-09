@@ -5,6 +5,7 @@ import { logEvent } from "../util/logEvent.ts";
 import { toWorker } from "../util/toWorker.ts";
 import { getCols } from "../../common/getCols.ts";
 import type { View } from "../../common/types.ts";
+import { ClauseBadge } from "../components/contract.tsx";
 import { wrappedMood } from "../components/Mood.tsx";
 import { wrappedPlayerNameLabels } from "../components/PlayerNameLabels.tsx";
 import type { DataTableRow } from "../components/DataTable/index.tsx";
@@ -129,7 +130,15 @@ const NegotiationList = ({
 					classNames: "text-body-secondary",
 				},
 				wrappedCurrency(p.mood.user.contractAmount / 1000, "M"),
-				p.contract.exp,
+				{
+					value: (
+						<>
+							{p.contract.exp}
+							<ClauseBadge contract={p.contract} />
+						</>
+					),
+					sortValue: p.contract.exp,
+				},
 				{
 					value: (
 						<>

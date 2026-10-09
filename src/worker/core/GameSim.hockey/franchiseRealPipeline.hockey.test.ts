@@ -284,6 +284,7 @@ test("real pipeline: multi-season franchise from the roster", async () => {
 							"farmSystem",
 							"numDraftRounds",
 							"draftType",
+							"contractClauses",
 						].map((k) => [k, g.get(k as any)]),
 					),
 					players: players.map((p) => ({

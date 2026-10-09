@@ -314,6 +314,10 @@ export const getDefaultSettings = () => {
 		fightFactor: unwrapGameAttribute(defaultGameAttributes, "fightFactor"),
 		rfa: unwrapGameAttribute(defaultGameAttributes, "rfa"),
 		farmSystem: unwrapGameAttribute(defaultGameAttributes, "farmSystem"),
+		contractClauses: unwrapGameAttribute(
+			defaultGameAttributes,
+			"contractClauses",
+		),
 		maxContracts: unwrapGameAttribute(defaultGameAttributes, "maxContracts"),
 		giveawayFactor: unwrapGameAttribute(
 			defaultGameAttributes,

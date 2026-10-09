@@ -11,6 +11,7 @@ import { Mood } from "../components/Mood.tsx";
 import { PlayerPicture } from "../components/PlayerPicture.tsx";
 import { useRef, useState } from "react";
 import type api from "../../worker/api/index.ts";
+import type { ContractClause } from "../../common/types.ts";
 
 type NegotaitionModalProps = Exclude<
 	Awaited<ReturnType<typeof api.main.getNegotiationProps>>,
@@ -21,12 +22,14 @@ const SignButton = ({
 	pid,
 	amount,
 	exp,
+	clause,
 	disabledReason,
 	onSuccess,
 }: {
 	pid: number;
 	amount: number;
 	exp: number;
+	clause?: ContractClause;
 	disabledReason: string | undefined;
 	onSuccess: () => void;
 }) => {
@@ -42,6 +45,7 @@ const SignButton = ({
 						pid,
 						amount: Math.round(amount * 1000),
 						exp,
+						clause,
 					},
 				);
 				if (errorMessage !== undefined) {
@@ -183,6 +187,12 @@ const NegotiationHeader = ({
 	);
 };
 
+const CLAUSE_NAMES = {
+	NTC: "no-trade clause",
+	MNTC: "modified no-trade clause",
+	NMC: "no-movement clause",
+};
+
 const Negotiation = ({
 	contractOptions,
 	close,
@@ -190,10 +200,35 @@ const Negotiation = ({
 }: Pick<NegotaitionModalProps, "contractOptions" | "p"> & {
 	close: () => void;
 }) => {
+	const [includeClause, setIncludeClause] = useState(true);
+
+	const clause = contractOptions.find((contract) => contract.clause)?.clause;
+
 	return (
 		<>
+			{clause ? (
+				<div className="form-check mb-2">
+					<input
+						className="form-check-input"
+						type="checkbox"
+						id="negotiation-clause"
+						checked={includeClause}
+						onChange={() => setIncludeClause((checked) => !checked)}
+					/>
+					<label className="form-check-label" htmlFor="negotiation-clause">
+						Include his {CLAUSE_NAMES[clause]} (uncheck for a salary premium)
+					</label>
+				</div>
+			) : null}
 			<div className="list-group" style={widthStyle}>
 				{contractOptions.map((contract, i) => {
+					const noClause =
+						!includeClause && contract.amountNoClause !== undefined;
+					const amount = noClause ? contract.amountNoClause! : contract.amount;
+					const disabledReason = noClause
+						? contract.disabledReasonNoClause
+						: contract.disabledReason;
+
 					return (
 						<div
 							key={i}
@@ -202,16 +237,17 @@ const Negotiation = ({
 							})}
 						>
 							<div className="flex-grow-1">
-								<b>{helpers.formatCurrency(contract.amount, "M")}</b>/year for{" "}
+								<b>{helpers.formatCurrency(amount, "M")}</b>/year for{" "}
 								{contract.years} {helpers.plural("year", contract.years)}{" "}
 								(through {contract.exp})
 							</div>
 
 							<SignButton
 								pid={p.pid}
-								amount={contract.amount}
+								amount={amount}
 								exp={contract.exp}
-								disabledReason={contract.disabledReason}
+								clause={noClause ? undefined : contract.clause}
+								disabledReason={disabledReason}
 								onSuccess={close}
 							/>
 						</div>

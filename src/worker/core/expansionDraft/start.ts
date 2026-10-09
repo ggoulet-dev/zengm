@@ -1,6 +1,6 @@
 import { idb } from "../../db/index.ts";
 import { g, helpers, local, updatePlayMenu } from "../../util/index.ts";
-import autoProtect from "./autoProtect.ts";
+import autoProtect, { getNmcPids } from "./autoProtect.ts";
 import { league, draft } from "../index.ts";
 import { PHASE } from "../../../common/constants.ts";
 
@@ -24,7 +24,7 @@ const start = async () => {
 	)) {
 		const tid = Number.parseInt(tidString);
 		if (userTids.includes(tid) && !local.autoPlayUntil && !g.get("spectator")) {
-			protectedPids.push(...pids);
+			protectedPids.push(...pids, ...(await getNmcPids(tid)));
 		} else {
 			const autoPids = await autoProtect(tid);
 			protectedPids.push(...autoPids);

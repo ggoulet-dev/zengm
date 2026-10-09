@@ -1,14 +1,26 @@
 import { PHASE } from "../../../common/constants.ts";
-import type { Negotiation, PlayerContract } from "../../../common/types.ts";
+import { CLAUSE_MIN_YEARS } from "../../../common/constants.hockey.ts";
+import type {
+	ContractClause,
+	MoodTrait,
+	Negotiation,
+	PlayerContract,
+} from "../../../common/types.ts";
 import { range } from "../../../common/utils.ts";
 import g from "../../util/g.ts";
 import helpers from "../../util/helpers.ts";
 import accept from "./accept.ts";
+import { clausesEnabled, waivePremiumAmount } from "../player/clause.hockey.ts";
 
 export const generateContractOptions = async (
 	negotiation: Negotiation,
 	contract: PlayerContract,
 	ovr: number,
+	clauseInfo?: {
+		clause: ContractClause;
+		moodTraits: MoodTrait[];
+		name: string;
+	},
 ) => {
 	let growthFactor = 0.15;
 
@@ -32,6 +44,9 @@ export const generateContractOptions = async (
 		amount: number;
 		smallestAmount: boolean;
 		disabledReason?: string;
+		clause?: ContractClause;
+		amountNoClause?: number;
+		disabledReasonNoClause?: string;
 	}[] = allowedLengths.map((contractLength, i) => {
 		const contractOption = {
 			exp: exp + contractLength,
@@ -80,14 +95,44 @@ export const generateContractOptions = async (
 	});
 
 	for (const row of possible) {
+		const withClause =
+			clauseInfo !== undefined &&
+			clausesEnabled() &&
+			row.years >= CLAUSE_MIN_YEARS;
+		const clause = withClause ? clauseInfo.clause : undefined;
+
 		const disabledReason = await accept({
 			negotiation,
 			amount: Math.round(row.amount * 1000),
 			exp: row.exp,
+			clause,
 			dryRun: true,
 		});
 		if (disabledReason !== undefined) {
 			row.disabledReason = disabledReason;
+		}
+
+		if (withClause) {
+			row.clause = clauseInfo.clause;
+			const amountNoClause = waivePremiumAmount(
+				row.amount * 1000,
+				clauseInfo.clause,
+				clauseInfo.moodTraits,
+			);
+			row.amountNoClause = amountNoClause / 1000;
+			if (amountNoClause > g.get("maxContract")) {
+				row.disabledReasonNoClause = `${clauseInfo.name} won't sign at this salary without his clause.`;
+			} else {
+				const reason = await accept({
+					negotiation,
+					amount: amountNoClause,
+					exp: row.exp,
+					dryRun: true,
+				});
+				if (reason !== undefined) {
+					row.disabledReasonNoClause = reason;
+				}
+			}
 		}
 	}
 

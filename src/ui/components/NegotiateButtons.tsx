@@ -54,6 +54,7 @@ export const NegotiateButtons = ({
 						pid: p.pid,
 						amount: contractAmount,
 						exp: p.contract.exp,
+						clause: p.contract.clause,
 					});
 
 					if (errorMsg) {
