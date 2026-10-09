@@ -177,39 +177,36 @@ if (!isSport("basketball")) {
 			},
 		},
 		hockey: {
+			// Fit against the hockey curves in developSeason.hockey.ts and genRatings.hockey.ts
+			// (front-loaded growth, tight noise, growth ceiling): weighted least squares on the
+			// 75th-percentile realized peak through age 29 by (age, ovr) cell over generated draft
+			// classes. Must be re-fit whenever those curves change, because the draft board and
+			// the draft/trade AI value prospects through pot.
 			C: {
-				// Hockey re-fit (2026) against the boosted skater development in
-				// developSeason.hockey.ts. The old coefficients predated that boost and
-				// capped projected pot near ~75, badly under-selling prospects who
-				// actually develop into 85-100+ ovr stars. These target the 75th-
-				// percentile realized career peak by (age, ovr) so the draft board - and
-				// the draft/trade AI that values prospects through pot - see the real
-				// ceiling.
-				intercept: 80.59609,
-				age: -2.725438,
-				ovr: 1.732334,
-				interaction: -0.03964382,
+				intercept: 109.882822,
+				age: -3.945797,
+				ovr: 0.101145,
+				interaction: 0.0330993,
 			},
 			W: {
-				intercept: 87.754073,
-				age: -3.415105,
-				ovr: 1.084284,
-				interaction: -0.00523059,
+				intercept: 83.558253,
+				age: -2.96947,
+				ovr: 0.343563,
+				interaction: 0.02374552,
 			},
 			D: {
-				intercept: 140.602718,
-				age: -5.637147,
-				ovr: 0.346395,
-				interaction: 0.02707895,
+				intercept: 131.078678,
+				age: -4.682689,
+				ovr: -0.316394,
+				interaction: 0.04808626,
 			},
 			G: {
-				// Goalies keep the original glk - 10 ovr scale (only glk > 88 elites
-				// taper up in ovr.hockey.ts), so their projected pot stays under the
-				// G: 90 cap above except for generational prospects.
-				intercept: 100.441038,
-				age: -3.80278,
-				ovr: 1.144838,
-				interaction: -0.01199855,
+				// Goalies sit on the glk - 10 ovr scale (only glk > 88 tapers up in
+				// ovr.hockey.ts), so the G: 90 cap above still bounds all but generational ones.
+				intercept: 122.604538,
+				age: -4.469409,
+				ovr: 0.001998,
+				interaction: 0.03845422,
 			},
 		},
 	});

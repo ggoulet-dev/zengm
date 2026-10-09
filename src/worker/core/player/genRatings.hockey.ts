@@ -130,7 +130,11 @@ const infoIn = {};
 const infoOut = {};
 let timeoutID;*/
 
-const initialRating = () => limitRating(truncGauss(7, 5, 0, 15));
+// Floor lifted (+10 over vanilla) so generated players end up on the scale of a real NHL roster
+// file, where every skater rating sits ~55-70: development only reaches the boosted ratings.
+const initialRating = () => limitRating(truncGauss(17, 5, 10, 25));
+// Height keeps the vanilla floor: it is never developed and feeds the displayed height
+const initialHgt = () => limitRating(truncGauss(7, 5, 0, 15)) + 30;
 
 const defaultOvrsOrPots = {
 	C: 0,
@@ -149,7 +153,7 @@ const genRatings = (
 	const pos = getPos();
 
 	const rawRatings = {
-		hgt: initialRating() + 30,
+		hgt: initialHgt(),
 		stre: initialRating(),
 		spd: initialRating(),
 		endu: initialRating() + 30,

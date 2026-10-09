@@ -15,6 +15,7 @@ const makePlayer = (pos: string, amount: number, value = 50) => {
 	(ratings as any).ovrs = { C: value, W: value, D: value, G: value };
 	(ratings as any).pots = { C: value, W: value, D: value, G: value };
 	p.value = value;
+	p.valueNoPot = value;
 	p.contract.amount = amount;
 	p.contract.exp = g.get("season") + 2;
 	return p;
@@ -136,5 +137,53 @@ describe("getBest position balance in a default-size league", () => {
 
 		const poolC = [makePlayer("C", minContract)];
 		assert.strictEqual(getBest(roster, poolC, 0), poolC[0]);
+	});
+});
+
+describe("getBest upgrades over demotable prospects (farm system)", () => {
+	// Hockey defaults: maxRosterSize 23, getAiRosterTarget() 21. makePlayer builds 25-year-olds, who can be sent down.
+	const makeVet = (pos: string, amount: number, value: number) => {
+		const p = makePlayer(pos, amount, value);
+		p.born.year = g.get("season") - 30;
+		p.stats = [
+			{ season: g.get("season") - 1, playoffs: false, gp: 200 },
+		] as any;
+		return p;
+	};
+
+	test("a free agent clearly better than a demotable prospect is signed at a full roster", () => {
+		const minContract = g.get("minContract");
+		const roster = makeRoster({ C: 3, W: 9, D: 7, G: 2 }); // 21 at value 60
+
+		const atMargin = [makePlayer("W", minContract, 66)];
+		assert.strictEqual(getBest(roster, atMargin, 0), atMargin[0]);
+
+		const belowMargin = [makePlayer("W", minContract, 65)];
+		assert.strictEqual(getBest(roster, belowMargin, 0), undefined);
+	});
+
+	test("veterans who can't be sent down don't open an upgrade spot", () => {
+		const minContract = g.get("minContract");
+		const roster = [
+			...Array.from({ length: 12 }, () => makeVet("W", 2000, 60)),
+			...Array.from({ length: 7 }, () => makeVet("D", 2000, 60)),
+			...Array.from({ length: 2 }, () => makeVet("G", 2000, 60)),
+		]; // 21
+
+		const pool = [makePlayer("W", minContract, 80)];
+		assert.strictEqual(getBest(roster, pool, 0), undefined);
+	});
+
+	test("free agents are pruned by current ability, so a high-potential teenager can't hide a better veteran", () => {
+		const minContract = g.get("minContract");
+		const roster = makeRoster({ C: 3, W: 9, D: 7, G: 2 }); // 21 at value 60
+
+		const prospect = makePlayer("W", minContract, 75);
+		prospect.valueNoPot = 45;
+		const veteran = makeVet("W", minContract, 70);
+		veteran.value = 55;
+
+		// Sorted by value, as autoSign passes them
+		assert.strictEqual(getBest(roster, [prospect, veteran], 0), veteran);
 	});
 });

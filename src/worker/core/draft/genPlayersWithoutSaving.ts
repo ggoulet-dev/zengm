@@ -191,7 +191,7 @@ const genPlayersWithoutSaving = async (
 			for (let rank = 0; rank < topTier; rank++) {
 				let amount = 5 * Math.exp(-rank / decay) * classStrength;
 				if (rank === 0 && generational) {
-					amount += randInt(3, 6);
+					amount += randInt(4, 8);
 				}
 				const rounded = Math.round(amount);
 				if (rounded > 0) {

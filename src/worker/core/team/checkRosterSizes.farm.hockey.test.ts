@@ -29,6 +29,7 @@ const makePlayer = (
 	(ratings as any).ovrs = { C: value, W: value, D: value, G: value };
 	(ratings as any).pots = { C: value, W: value, D: value, G: value };
 	p.value = value;
+	p.valueNoPot = value;
 	p.contract.amount = 2000;
 	p.contract.exp = g.get("season") + 2;
 	if (farm) {

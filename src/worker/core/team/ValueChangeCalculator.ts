@@ -38,8 +38,58 @@ type Asset =
 			draftYear: number;
 	  };
 
-const zscore = (value: number) =>
-	(value - local.playerOvrMean) / local.playerOvrStd;
+type ValueScale = {
+	mean: number;
+	std: number;
+};
+
+// Hockey: every trade constant (EXPONENT, the AI-AI dv floor, phase factors, the pick floor) was tuned on freshly created random-players leagues. Once farm and prospect players pile up on rosters (and in real-roster leagues, where NHL players and generated prospects sit far apart), the bimodal ovr distribution squeezes p.value: the spread of the players who dress fell from ~0.67 to ~0.45 after 3 seasons, which roughly halved what a star is worth. Values are standardized against the top of each roster and mapped back onto what a new random league produces for that same group.
+const TOP_PLAYERS_PER_TEAM = 20;
+
+// (p.value - 50) / 11 over the top 20 players by value of each team, new random-players leagues, 4 seeds
+const RANDOM_LEAGUE_TOP_Z = {
+	mean: 0.86,
+	std: 0.67,
+};
+
+const getValueScale = (
+	playersByTid: Map<number, { value: number }[]>,
+): ValueScale | undefined => {
+	const values: number[] = [];
+	for (const players of playersByTid.values()) {
+		const sorted = players.map((p) => p.value).sort((a, b) => b - a);
+		values.push(...sorted.slice(0, TOP_PLAYERS_PER_TEAM));
+	}
+	if (values.length < 2) {
+		return;
+	}
+
+	const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+	const std = Math.sqrt(
+		values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length,
+	);
+	if (std === 0) {
+		return;
+	}
+
+	return { mean, std };
+};
+
+const zscore = (value: number, valueScale: ValueScale | undefined) => {
+	if (valueScale) {
+		return (
+			RANDOM_LEAGUE_TOP_Z.mean +
+			(RANDOM_LEAGUE_TOP_Z.std * (value - valueScale.mean)) / valueScale.std
+		);
+	}
+
+	// p.value is already normalized to mean 50 / std 11 by player.value, z-scoring it against the raw ovr distribution would normalize twice
+	if (isSport("hockey")) {
+		return (value - 50) / 11;
+	}
+
+	return (value - local.playerOvrMean) / local.playerOvrStd;
+};
 
 const ovrIndexToEstWinPercent = (teamOvrIndex: number) => {
 	return (
@@ -82,7 +132,13 @@ const getContractValue = (
 		(g.get("maxContract") / salaryCap - g.get("minContract") / salaryCap) /
 		(MAX_VALUE - MIN_VALUE);
 
-	const expectedAmount = slope * (normalizedValue - MIN_VALUE);
+	// Hockey: no expected salary below the minimum. The value scale stretches the farm tail far below MIN_VALUE, and a buried or released minimum contract costs next to nothing
+	const expectedAmount =
+		slope *
+		((isSport("hockey")
+			? Math.max(normalizedValue, MIN_VALUE)
+			: normalizedValue) -
+			MIN_VALUE);
 
 	const contractValue = expectedAmount - normalizedContractAmount;
 
@@ -99,6 +155,7 @@ const getPlayers = async ({
 	tid,
 	tradingPartnerTid,
 	contractOverride,
+	valueScale,
 }: {
 	add: Asset[];
 	remove: Asset[];
@@ -108,6 +165,7 @@ const getPlayers = async ({
 	tid: number;
 	tradingPartnerTid?: number;
 	contractOverride?: { pid: number; contract: PlayerContract };
+	valueScale: ValueScale | undefined;
 }) => {
 	const season = g.get("season");
 	const phase = g.get("phase");
@@ -127,7 +185,7 @@ const getPlayers = async ({
 	const players = await idb.cache.players.indexGetAll("playersByTid", tid);
 
 	for (const p of players) {
-		const value = zscore(p.value);
+		const value = zscore(p.value, valueScale);
 		if (!pidsRemove.includes(p.pid)) {
 			roster.push({
 				type: "player",
@@ -159,7 +217,7 @@ const getPlayers = async ({
 	for (const pid of pidsAdd) {
 		const p = await idb.cache.players.get(pid);
 		if (p) {
-			const value = zscore(p.value);
+			const value = zscore(p.value, valueScale);
 			const contract =
 				contractOverride && contractOverride.pid === pid
 					? contractOverride.contract
@@ -213,8 +271,15 @@ const getPickNumber = async (
 		// tid rather than originalTid, because it's about what the user can control
 		const usersPick = dp.tid === g.get("userTid");
 
-		// For future draft picks, add some uncertainty.
-		const regressionTarget = (usersPick ? 0.75 : 0.25) * numPicksPerRound;
+		// For future draft picks, add some uncertainty. Hockey regresses closer to the middle: 0.25 priced every far-future AI pick like a top-8 pick, and against the user's 0.75 the same standing was worth 15+ slots more in AI hands
+		const regressionTarget =
+			(usersPick
+				? bySport({ hockey: 0.6, default: 0.75 })
+				: bySport({ hockey: 0.4, default: 0.25 })) * numPicksPerRound;
+
+		// Anti-exploit shift of projected slots when trading with the user, smaller in hockey for the same reason
+		const userTradeSlotShift =
+			numPicksPerRound / bySport({ hockey: 8, default: 3.5 });
 
 		// Never let this improve the future projection of user's picks
 		let seasons = helpers.bound(season - g.get("season"), 0, 5);
@@ -238,14 +303,14 @@ const getPickNumber = async (
 				// Penalty for user draft picks
 				const difficultyFactor = 1 + 1.5 * g.get("difficulty");
 				estPick = helpers.bound(
-					Math.round((estPick + numPicksPerRound / 3.5) * difficultyFactor),
+					Math.round((estPick + userTradeSlotShift) * difficultyFactor),
 					1,
 					numPicksPerRound,
 				);
 			} else {
 				// Bonus for AI draft picks
 				estPick = helpers.bound(
-					Math.round(estPick - numPicksPerRound / 3.5),
+					Math.round(estPick - userTradeSlotShift),
 					1,
 					numPicksPerRound,
 				);
@@ -282,22 +347,48 @@ const getPickInfo = async (
 		tradingPartnerTid,
 	);
 
+	const getEstValue = (pick: number) => {
+		let value;
+		const valuesTemp = cache.estValues[season];
+		if (valuesTemp) {
+			value = valuesTemp[pick - 1];
+		}
+		if (value === undefined) {
+			value = cache.estValues.default[pick - 1];
+		}
+		if (value === undefined) {
+			value = cache.estValues.default.at(-1);
+		}
+		if (value === undefined) {
+			value = 20;
+		}
+		return value;
+	};
+
 	let value;
-	const valuesTemp = cache.estValues[season];
-	if (valuesTemp) {
-		value = valuesTemp[estPick - 1];
-	}
-	if (value === undefined) {
-		value = cache.estValues.default[estPick - 1];
-	}
-	if (value === undefined) {
-		value = cache.estValues.default.at(-1);
-	}
-	if (value === undefined) {
-		value = 20;
+	if (isSport("hockey") && dp.pick === 0) {
+		// Projected slot is uncertain until the lottery sets dp.pick, so price the expected prospect over nearby slots (triangular weights, within the round). Otherwise a generational #1 prospect makes the projected #1 pick worth several times the projected #2.
+		const numPicksPerRound = getNumPicksPerRound();
+		const roundStart = numPicksPerRound * (dp.round - 1) + 1;
+		const roundEnd = numPicksPerRound * dp.round;
+		const halfWidth = season === g.get("season") ? 2 : 4;
+		let sum = 0;
+		let sumWeights = 0;
+		for (
+			let pick = Math.max(roundStart, estPick - halfWidth);
+			pick <= Math.min(roundEnd, estPick + halfWidth);
+			pick++
+		) {
+			const weight = halfWidth + 1 - Math.abs(pick - estPick);
+			sum += weight * getEstValue(pick);
+			sumWeights += weight;
+		}
+		value = sum / sumWeights;
+	} else {
+		value = getEstValue(estPick);
 	}
 
-	value = zscore(value);
+	value = zscore(value, cache.valueScale);
 
 	let contractValue = getContractValue(
 		{
@@ -308,11 +399,23 @@ const getPickInfo = async (
 	);
 
 	// Since rookies can be cut after the draft, value of a draft pick can't be negative
-	value = Math.max(0.1, value);
+	if (isSport("hockey")) {
+		// Smooth positive floor instead of a flat 0.1, so later picks keep their order (rounds 2-7 were all exactly 0.1, same as a fringe NHL player)
+		const FLOOR_JOIN = 0.2;
+		if (value < FLOOR_JOIN) {
+			value = FLOOR_JOIN * Math.exp((value - FLOOR_JOIN) / 0.5);
+		}
+	} else {
+		value = Math.max(0.1, value);
+	}
 	contractValue = Math.max(0, contractValue);
 
-	// Ensure there are no tied pick values
-	value -= estPick * 1e-10;
+	// Ensure there are no tied pick values. Relative in hockey, the smooth floor gets small enough that an absolute offset could make deep picks negative
+	if (isSport("hockey")) {
+		value *= 1 - estPick * 1e-9;
+	} else {
+		value -= estPick * 1e-10;
+	}
 
 	return {
 		type: "pick",
@@ -525,6 +628,10 @@ const sumValues = (
 
 		// Really bad players will just get no PT, but don't to count them as 0 because then AI thinks it can't find a trade
 		if (playerValue < 0) {
+			// Hockey: bounded for the same reason as in getContractValue, farm players far below the dressed roster would otherwise be priced as real liabilities
+			if (isSport("hockey")) {
+				playerValue = Math.max(playerValue, -1);
+			}
 			playerValue /= 20;
 		}
 
@@ -627,6 +734,9 @@ type ValueChangeCache = {
 
 	// Hockey only, undefined for other sports. Can also miss a tid (team with an empty roster), in which case the binary strategy is used as fallback.
 	contentionPhases: Record<number, ContentionPhase> | undefined;
+
+	// Hockey only, see zscore
+	valueScale: ValueScale | undefined;
 };
 
 type ToUpdate = {
@@ -708,12 +818,17 @@ export class ValueChangeCalculator {
 				? await computeContentionPhases(playersByTid, wps)
 				: undefined;
 
+			const valueScale = isSport("hockey")
+				? getValueScale(playersByTid)
+				: undefined;
+
 			return {
 				estPicks,
 				estValues,
 				teamOvrs,
 				wps,
 				contentionPhases,
+				valueScale,
 			};
 		} else {
 			return {
@@ -796,6 +911,7 @@ export class ValueChangeCalculator {
 			tid,
 			tradingPartnerTid,
 			contractOverride,
+			valueScale: this.cache.valueScale,
 		});
 		await getPicks({
 			cache: this.cache,

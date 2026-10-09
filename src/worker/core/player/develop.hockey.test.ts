@@ -22,8 +22,10 @@ test("generated skaters never cross the F/D/G line while developing", async () =
 		resetG();
 		g.setWithoutSavingToDB("season", 2026);
 
+		// C/W swaps are rare under the tight development noise (~1-2% of forwards), so a large
+		// sample is needed for the float check below to be reliable
 		const players: any[] = [];
-		for (let i = 0; i < 400; i++) {
+		for (let i = 0; i < 1500; i++) {
 			players.push(player.generate(0, 18, 2026, false, DEFAULT_LEVEL));
 		}
 		const startPos = players.map((p) => p.ratings.at(-1).pos as string);

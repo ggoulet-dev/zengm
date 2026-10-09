@@ -22,18 +22,23 @@ const getGroup = (p: Player): Group => {
 
 const healthy = (p: Player) => p.injury.gamesRemaining === 0;
 
+// Lineup decisions use current ability: ranking by value (potential-weighted) kept raw teenage draftees in NHL lineups while better veterans went unsigned
+const ability = (p: Player) => p.valueNoPot;
+
 /**
  * Daily AI farm management for one team. Deterministic and cheap: one pass over
  * the organization, at most a handful of moves per day.
  *
  * a) Surplus: while the active roster is over maxRosterSize, send down the
- *    worst-value eligible active, preferring groups above their targets.
+ *    weakest eligible active, preferring groups above their targets.
  * b) Need: while a dressing group has fewer healthy actives than its target,
- *    call up the best healthy farm player of that group (swapping out a
+ *    call up the most able healthy farm player of that group (swapping out a
  *    surplus-group active when the roster is full).
  * c) Quality: promote a farm player over a clearly worse active at the same
  *    group. The FARM_PROMOTE_MARGIN makes oscillation impossible — the reverse
  *    swap would require the demoted player to also be better by the margin.
+ *
+ * All comparisons use current ability (valueNoPot), not value.
  *
  * Returns the moved players' pids (already written to the cache). Caller is
  * responsible for rosterAutoSort when anything moved.
@@ -76,7 +81,7 @@ export const manageFarmTeam = async (tid: number): Promise<number[]> => {
 		movedPids.push(p.pid);
 	};
 
-	// Worst-value active that can be sent down, preferring groups above target so the send-down doesn't create a need
+	// Weakest active that can be sent down, preferring groups above target so the send-down doesn't create a need
 	const findDemotionCandidate = (requireSurplusGroup: boolean) => {
 		const candidates = orderBy(
 			active.filter(
@@ -86,7 +91,7 @@ export const manageFarmTeam = async (tid: number): Promise<number[]> => {
 						healthyActiveCounts[getGroup(p)] >
 							FARM_ACTIVE_TARGETS[getGroup(p)]),
 			),
-			"value",
+			ability,
 			"asc",
 		);
 		return candidates[0];
@@ -107,7 +112,7 @@ export const manageFarmTeam = async (tid: number): Promise<number[]> => {
 		while (healthyActiveCounts[group] < FARM_ACTIVE_TARGETS[group]) {
 			const candidates = orderBy(
 				farm.filter((p) => healthy(p) && getGroup(p) === group),
-				"value",
+				ability,
 				"desc",
 			);
 			const callUpTarget = candidates[0];
@@ -130,7 +135,7 @@ export const manageFarmTeam = async (tid: number): Promise<number[]> => {
 	for (const group of Object.keys(FARM_ACTIVE_TARGETS) as Group[]) {
 		const bestFarm = orderBy(
 			farm.filter((p) => healthy(p) && getGroup(p) === group),
-			"value",
+			ability,
 			"desc",
 		)[0];
 		if (!bestFarm) {
@@ -139,14 +144,14 @@ export const manageFarmTeam = async (tid: number): Promise<number[]> => {
 
 		const groupActives = orderBy(
 			active.filter((p) => healthy(p) && getGroup(p) === group),
-			"value",
+			ability,
 			"asc",
 		);
 		const worstActive = groupActives[0];
 
 		if (
 			worstActive &&
-			bestFarm.value >= worstActive.value + FARM_PROMOTE_MARGIN
+			ability(bestFarm) >= ability(worstActive) + FARM_PROMOTE_MARGIN
 		) {
 			if (active.length < maxRosterSize) {
 				callUp(bestFarm);

@@ -5,7 +5,8 @@ import {
 	POSITION_COUNTS,
 } from "../../../common/constants.ts";
 import { getTeamOvrDiffs } from "../draft/runPicks.ts";
-import { farmEnabled, isOnFarm } from "../team/farm.hockey.ts";
+import { canSendDown, farmEnabled, isOnFarm } from "../team/farm.hockey.ts";
+import { FARM_PROMOTE_MARGIN } from "../../../common/constants.hockey.ts";
 import { last, orderBy } from "../../../common/utils.ts";
 import { bySport, isSport } from "../../../common/sportFunctions.ts";
 
@@ -68,11 +69,31 @@ const getBest = <T extends PlayerWithoutKey>(
 		}
 	}
 
+	// Hockey farm: demotable actives by dressing group, so a clearly better free agent can take a prospect's lineup spot (the prospect drops out of the lineup, and manageFarm sends him down once the active roster is over maxRosterSize)
+	const dressingGroup = (pos: string) =>
+		pos === "G" || pos === "D" ? pos : "F";
+	const weakestDemotable: Record<string, number> = {};
+	if (farmEnabled()) {
+		for (const p of activeRoster) {
+			if (canSendDown(p)) {
+				const group = dressingGroup(last(p.ratings).pos);
+				weakestDemotable[group] = Math.min(
+					weakestDemotable[group] ?? Infinity,
+					p.valueNoPot,
+				);
+			}
+		}
+	}
+
 	let playersSorted: T[];
 	if (DRAFT_BY_TEAM_OVR) {
 		// playersAvailable is sorted by value. So if we hit a player at a minimum contract at a position, no player with lower value needs to be considered
+		// Hockey prunes by current ability instead: by value, a min-contract teenage prospect would hide every stronger veteran at his position
+		const playersToPrune = isSport("hockey")
+			? orderBy(playersAvailable, "valueNoPot", "desc")
+			: playersAvailable;
 		const seenMinContractAtPos = new Set();
-		const playersAvailableFiltered = playersAvailable.filter((p) => {
+		const playersAvailableFiltered = playersToPrune.filter((p) => {
 			const pos = last(p.ratings).pos;
 			if (seenMinContractAtPos.has(pos)) {
 				return false;
@@ -172,6 +193,14 @@ const getBest = <T extends PlayerWithoutKey>(
 			: p.contract.amount <= minContract &&
 				activeRoster.length < maxRosterSize - 2;
 
+		const shouldAddPlayerUpgrade =
+			salaryCapCheck &&
+			p.injury.gamesRemaining === 0 &&
+			activeRoster.length < aiRosterTarget + 3 &&
+			p.valueNoPot >=
+				(weakestDemotable[dressingGroup(pos)] ?? Infinity) +
+					FARM_PROMOTE_MARGIN;
+
 		// If none of the other checks were true and we can afford this player and it's at a position we have nobody at (like hockey goalie), go for it
 		const shouldAddPlayerPosition =
 			p.injury.gamesRemaining === 0 &&
@@ -183,7 +212,8 @@ const getBest = <T extends PlayerWithoutKey>(
 		if (
 			shouldAddPlayerNormal ||
 			shouldAddPlayerPosition ||
-			shouldAddPlayerMinContract
+			shouldAddPlayerMinContract ||
+			shouldAddPlayerUpgrade
 		) {
 			return p;
 		}

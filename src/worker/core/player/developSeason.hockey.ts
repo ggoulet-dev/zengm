@@ -1,4 +1,5 @@
 import limitRating from "./limitRating.ts";
+import ovr from "./ovr.hockey.ts";
 import { helpers } from "../../util/index.ts";
 import type { PlayerRatings, RatingKey } from "../../../common/types.hockey.ts";
 import { coachingEffect } from "../../../common/budgetLevels.ts";
@@ -143,6 +144,23 @@ const ratingsFormulas: Record<Exclude<RatingKey, "hgt">, RatingFormula> = {
 	},
 };
 
+// Positive growth slows near the top of the scale: on a real-roster scale (p90 ~83, 99 generational)
+// the +N/yr that carries a 55 prospect to the NHL must not carry an already-elite 85 to 99. Goalies
+// are measured on glk itself, since their ovr is glk - 10 and the sim reads the raw rating.
+const CEILING_FULL_GROWTH = 80;
+const CEILING_MIN_GROWTH = 99;
+const CEILING_MIN_MODIFIER = 0.2;
+const ceilingModifier = (ratings: PlayerRatings) => {
+	const level = ratings.pos === "G" ? ratings.glk : ovr(ratings);
+	return helpers.bound(
+		1 -
+			((1 - CEILING_MIN_MODIFIER) * (level - CEILING_FULL_GROWTH)) /
+				(CEILING_MIN_GROWTH - CEILING_FULL_GROWTH),
+		CEILING_MIN_MODIFIER,
+		1,
+	);
+};
+
 const calcBaseChange = (
 	age: number,
 	coachingLevel: number,
@@ -150,10 +168,14 @@ const calcBaseChange = (
 ): number => {
 	let val: number;
 
+	// Growth is front-loaded (18-21) so a prospect reaches his level before the NHL years, while
+	// 22-25 stays modest: real-roster players of that age are already rated on their production.
 	if (age <= 21) {
-		val = 2;
+		val = pos === "G" ? 2 : 5;
+	} else if (age <= 23) {
+		val = pos === "G" ? 1 : 2;
 	} else if (age <= 25) {
-		val = 1;
+		val = pos === "G" ? 1 : 1.5;
 	} else if (age <= 27) {
 		val = 0;
 	} else if (age <= 29) {
@@ -170,30 +192,19 @@ const calcBaseChange = (
 		val = -6;
 	}
 
-	// Noise. Skaters get wide positive tails during the prospect window (age <= 25) so the draft can
-	// yield genuine stars and the occasional generational talent, while the floor still lets high
-	// picks bust. Goalies get their own positive-drift curve: generated goalies start with a low glk
-	// (~20-40), so without a development path drafted goalies plateau ~55-60 and never reach the NHL
-	// elite range (real starters are glk 76-93). Because the save formula was de-saturated (the sim
-	// reads raw glk, see GameSim.hockey), an eroding goalie pool would otherwise sink league
-	// goaltending and inflate scoring season after season. The goalie tail is narrower than the
-	// skaters' (one rating, amplified by posCoeff 2) and the OVR taper keeps elite glk from
-	// out-ovr-ing skaters on the depth chart.
+	// Noise is kept tight with a short upper tail: on a real-roster scale (p90 ~83, 99 generational)
+	// a wide tail turns every good young player into a 97+. Goalies have a single rating amplified
+	// by posCoeff 2, so their noise is narrower still, with a small positive drift to reach starter glk.
 	if (pos === "G") {
-		if (age <= 23) {
-			val += helpers.bound(realGauss(2.5, 8), -4, 28);
-		} else if (age <= 25) {
-			val += helpers.bound(realGauss(1, 6), -4, 16);
+		if (age <= 25) {
+			val += helpers.bound(realGauss(1.8, 2), -3, 5);
 		} else {
 			val += helpers.bound(realGauss(0, 3), -2, 4);
 		}
 	} else if (age <= 23) {
-		val += helpers.bound(realGauss(0, 11), -5, 40);
+		val += helpers.bound(realGauss(0, 4), -4, 10);
 	} else if (age <= 25) {
-		// Floor -3 (not -5): at 24-25 a floor draw lands on ~24% of skaters (sigma 7), and -5
-		// stacked with center posCoeffs (2x oiq/pss/fcf) produced -9 ovr collapses right after
-		// star seasons. The wide positive tail stays so late bloomers still emerge.
-		val += helpers.bound(realGauss(0, 7), -3, 18);
+		val += helpers.bound(realGauss(0, 3), -3, 7);
 	} else {
 		val += helpers.bound(realGauss(0, 3), -2, 4);
 	}
@@ -224,6 +235,7 @@ const developSeason = (
 	}
 
 	const baseChange = calcBaseChange(age, coachingLevel, ratings.pos);
+	const positiveModifier = usageModifier * ceilingModifier(ratings);
 
 	for (const key of helpers.keys(ratingsFormulas)) {
 		const posCoeff = ratingsFormulas[key].posCoeff(ratings.pos);
@@ -231,7 +243,7 @@ const developSeason = (
 		const changeLimits = ratingsFormulas[key].changeLimits(age);
 
 		const growth = baseChange + ageModifier;
-		const scaledGrowth = growth > 0 ? growth * usageModifier : growth;
+		const scaledGrowth = growth > 0 ? growth * positiveModifier : growth;
 
 		ratings[key] = limitRating(
 			ratings[key] +

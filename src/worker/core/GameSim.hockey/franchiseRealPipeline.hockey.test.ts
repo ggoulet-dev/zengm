@@ -10,8 +10,10 @@
 //   NHL_ROSTER=path   league file to start from (default below)
 //   NHL_SEASONS=20    seasons to play (default 10)
 //   NHL_RANDOM=1      random players on the file's teams/settings: the game's native baseline
+//   NHL_SEED=n        RNG seed (default 20262046)
+//   NHL_DUMP=path     also write per-player/per-team season history as JSON, for offline analysis
 // Run with:
-//   NHL_SEASONS=20 npx vitest --run --project hockey --reporter=verbose --silent=false franchiseRealPipeline
+//   npx vitest --run --project hockey --reporter=verbose --silent=false franchiseRealPipeline
 // (the default reporter hides the report when the test passes)
 
 import "fake-indexeddb/auto";
@@ -63,7 +65,7 @@ test("real pipeline: multi-season franchise from the roster", async () => {
 	}
 
 	const origRandom = Math.random;
-	Math.random = mulberry32(20262046);
+	Math.random = mulberry32(Number(env.NHL_SEED) || 20262046);
 
 	try {
 		const data = JSON.parse(fs.readFileSync(ROSTER, "utf8"));
@@ -244,6 +246,75 @@ test("real pipeline: multi-season franchise from the roster", async () => {
 		console.log(
 			`\n${rows.join("\n")}\n(rostered = NHL gp >= 10 that season; real% = players from the roster file; ${fmt((Date.now() - t0) / 1000, 0)} s total)`,
 		);
+
+		if (env.NHL_DUMP) {
+			const STAT_KEYS = [
+				"season",
+				"tid",
+				"playoffs",
+				"gp",
+				"gpGoalie",
+				"min",
+				"evG",
+				"ppG",
+				"shG",
+				"evA",
+				"ppA",
+				"shA",
+				"s",
+				"sv",
+				"ga",
+				"pm",
+			];
+			fs.writeFileSync(
+				env.NHL_DUMP,
+				JSON.stringify({
+					start,
+					target,
+					maxRosterPid,
+					settings: Object.fromEntries(
+						[
+							"salaryCap",
+							"minPayroll",
+							"maxContract",
+							"minContract",
+							"minRosterSize",
+							"maxRosterSize",
+							"maxContracts",
+							"farmSystem",
+							"numDraftRounds",
+							"draftType",
+						].map((k) => [k, g.get(k as any)]),
+					),
+					players: players.map((p) => ({
+						pid: p.pid,
+						name: `${p.firstName} ${p.lastName}`,
+						born: p.born.year,
+						tid: p.tid,
+						farm: p.farm,
+						draft: p.draft,
+						contract: p.contract,
+						salaries: p.salaries,
+						transactions: p.transactions,
+						farmStats: p.farmStats,
+						ratings: p.ratings,
+						stats: p.stats.map((x: any) =>
+							Object.fromEntries(STAT_KEYS.map((k) => [k, x[k]])),
+						),
+					})),
+					teamSeasons: teamSeasons.map((t) => ({
+						tid: t.tid,
+						season: t.season,
+						won: t.won,
+						lost: t.lost,
+						otl: t.otl,
+						tied: t.tied,
+						playoffRoundsWon: t.playoffRoundsWon,
+					})),
+				}),
+			);
+			console.log(`dump written to ${env.NHL_DUMP}`);
+		}
 
 		assert.strictEqual(
 			g.get("season"),

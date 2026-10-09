@@ -27,6 +27,7 @@ const makePlayer = (
 	(ratings as any).ovrs = { C: value, W: value, D: value, G: value };
 	(ratings as any).pots = { C: value, W: value, D: value, G: value };
 	p.value = value;
+	p.valueNoPot = value;
 	p.contract.amount = 2000;
 	p.contract.exp = g.get("season") + 2;
 	if (farm) {
@@ -148,6 +149,24 @@ describe("manageFarmTeam", () => {
 			const moves = await manageFarmTeam(0);
 			assert.strictEqual(moves.length, 0, `moves happened on settle run ${i}`);
 		}
+	});
+
+	test("surplus sends down the least able prospect, not the lowest potential-weighted value", async () => {
+		const teenager = makePlayer(0, "W", 50);
+		teenager.value = 80;
+		const depthForward = makePlayer(0, "W", 58);
+		depthForward.value = 55;
+		await resetCache({
+			players: [...makeActives(0), teenager, depthForward], // 24 > maxRosterSize 23
+		});
+
+		await manageFarmTeam(0);
+
+		const { farm } = await split(0);
+		assert.deepEqual(
+			farm.map((p) => p.pid),
+			[teenager.pid],
+		);
 	});
 
 	test("veterans are never sent down, even with a surplus", async () => {
