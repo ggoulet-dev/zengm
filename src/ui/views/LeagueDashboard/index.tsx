@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type CSSProperties } from "react";
 import useTitleBar from "../../hooks/useTitleBar.tsx";
 import { helpers } from "../../util/helpers.ts";
 import { PlayoffMatchup } from "../../components/PlayoffMatchup.tsx";
@@ -16,6 +16,43 @@ const resultChipClass = {
 	T: "gm-chip-muted",
 	OTL: "gm-chip-muted",
 } as const;
+
+// Falls back to the abbreviation for teams without a logo
+const TeamCrest = ({
+	abbrev,
+	imgURL,
+	size,
+	style,
+}: {
+	abbrev: string;
+	imgURL: string | undefined;
+	size: number;
+	style: CSSProperties;
+}) => (
+	<div
+		className="gm-display"
+		style={{
+			width: size,
+			height: size,
+			flex: "none",
+			borderRadius: "50%",
+			display: "grid",
+			placeItems: "center",
+			overflow: "hidden",
+			...style,
+		}}
+	>
+		{imgURL ? (
+			<img
+				alt={abbrev}
+				src={imgURL}
+				style={{ width: "72%", height: "72%", objectFit: "contain" }}
+			/>
+		) : (
+			abbrev
+		)}
+	</div>
+);
 
 const formatRecord = ({
 	won,
@@ -69,9 +106,23 @@ const LeagueDashboard = ({
 }: View<"leagueDashboard">) => {
 	useTitleBar({ title: `${region} ${name} Dashboard` });
 
-	const { luxuryPayroll, salaryCap, salaryCapType, season, userTid } = useLocal(
-		["luxuryPayroll", "salaryCap", "salaryCapType", "season", "userTid"],
-	);
+	const {
+		luxuryPayroll,
+		salaryCap,
+		salaryCapType,
+		season,
+		teamInfoCache,
+		userTid,
+	} = useLocal([
+		"luxuryPayroll",
+		"salaryCap",
+		"salaryCapType",
+		"season",
+		"teamInfoCache",
+		"userTid",
+	]);
+	const getLogo = (tid: number) =>
+		teamInfoCache[tid]?.imgURL ?? teamInfoCache[tid]?.imgURLSmall;
 
 	const userTeam = confOrAllTeams.find((t) => t.tid === userTid);
 	const abbrev = userTeam?.seasonAttrs.abbrev ?? "";
@@ -100,23 +151,17 @@ const LeagueDashboard = ({
 						minWidth: 0,
 					}}
 				>
-					<div
-						className="gm-display"
+					<TeamCrest
+						abbrev={abbrev}
+						imgURL={getLogo(userTid)}
+						size={76}
 						style={{
-							width: 76,
-							height: 76,
-							flex: "none",
-							borderRadius: "50%",
 							background: "#f3f6f9",
 							color: "#0e1a2b",
-							display: "grid",
-							placeItems: "center",
 							fontSize: 26,
 							boxShadow: "0 0 0 4px var(--gm-accent)",
 						}}
-					>
-						{abbrev}
-					</div>
+					/>
 					<div style={{ minWidth: 0 }}>
 						<div className="d-flex align-items-center flex-wrap gap-2">
 							<h2 className="gm-display mb-0" style={{ fontSize: 32 }}>
@@ -205,9 +250,10 @@ const LeagueDashboard = ({
 							}}
 						>
 							{[
-								{ label: name, abbrev, record: userRecord },
+								{ label: name, abbrev, tid: userTid, record: userRecord },
 								{
 									label: nextGame.opp.name,
+									tid: nextGame.opp.tid,
 									abbrev: nextGame.opp.abbrev,
 									record: formatRecord(nextGame.opp),
 								},
@@ -222,22 +268,25 @@ const LeagueDashboard = ({
 										</div>
 									) : null}
 									<div style={{ minWidth: 0 }}>
-										<div
-											className="gm-display"
-											style={{
-												width: 56,
-												height: 56,
-												margin: "0 auto 6px",
-												borderRadius: "50%",
-												background: "var(--gm-ink)",
-												color: "#fff",
-												display: "grid",
-												placeItems: "center",
-												fontSize: 18,
-											}}
-										>
-											{side.abbrev}
-										</div>
+										<TeamCrest
+											abbrev={side.abbrev}
+											imgURL={getLogo(side.tid)}
+											size={56}
+											style={
+												getLogo(side.tid)
+													? {
+															margin: "0 auto 6px",
+															background: "#f3f6f9",
+															boxShadow: "0 0 0 1px var(--gm-line)",
+														}
+													: {
+															margin: "0 auto 6px",
+															background: "var(--gm-ink)",
+															color: "#fff",
+															fontSize: 18,
+														}
+											}
+										/>
 										<div className="fw-semibold text-truncate">
 											{side.label}
 										</div>

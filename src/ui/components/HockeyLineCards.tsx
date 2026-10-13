@@ -6,6 +6,7 @@ import { helpers } from "../util/helpers.ts";
 import { PlayerNameLabels } from "./PlayerNameLabels.tsx";
 import { OvrBadge } from "./OvrBadge.tsx";
 import { PlayerPicture } from "./PlayerPicture.tsx";
+import { RatingWithChange } from "./RatingWithChange.tsx";
 
 const getSlots = (pos: string) => {
 	if (pos === "F") {
@@ -192,7 +193,14 @@ export const HockeyLineCards = ({
 					<span className="gm-chip gm-chip-amber flex-shrink-0">INJ</span>
 				) : null}
 				{ovr !== undefined ? (
-					<OvrBadge ovr={ovr} className="flex-shrink-0" />
+					<>
+						<OvrBadge ovr={ovr} className="flex-shrink-0" />
+						{p.ratings.dovr ? (
+							<span className="small flex-shrink-0">
+								<RatingWithChange change={p.ratings.dovr} />
+							</span>
+						) : null}
+					</>
 				) : null}
 			</div>
 		);

@@ -112,16 +112,27 @@ const playAmount = async (
 
 	let numDays;
 
+	// A sim "day" is a game day for every team; NHL teams play 82 games over ~186 calendar days
+	const hockeyGameDays = (calendarDays: number) =>
+		Math.max(1, Math.round((g.get("numGames") * calendarDays) / 186));
+	const useHockeyGameDays =
+		isSport("hockey") && g.get("phase") !== PHASE.FREE_AGENCY;
+
 	if (amount === "day") {
 		numDays = 1;
 	} else if (amount === "week") {
-		numDays =
-			!isSport("football") || g.get("phase") === PHASE.FREE_AGENCY ? 7 : 1;
+		numDays = useHockeyGameDays
+			? hockeyGameDays(7)
+			: !isSport("football") || g.get("phase") === PHASE.FREE_AGENCY
+				? 7
+				: 1;
 	} else if (amount === "month") {
-		numDays = bySport({
-			football: 4,
-			default: 30,
-		});
+		numDays = useHockeyGameDays
+			? hockeyGameDays(30)
+			: bySport({
+					football: 4,
+					default: 30,
+				});
 	} else if (amount === "untilPreseason") {
 		numDays = g.get("daysLeft");
 	} else {
