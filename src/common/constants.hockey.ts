@@ -459,3 +459,35 @@ export const CLAUSE_VALUE_PENALTY = {
 
 // Fraction of teams on a M-NTC player's no-trade list
 export const CLAUSE_MNTC_LIST_FRACTION = 1 / 3;
+
+// Trade fit: how much a trade's effect on the lineup, beyond what it would do for a median team, moves the AI's valuation. Weight by contention phase (buyers care about holes, sellers barely do)
+export const TRADE_FIT_PHASE_WEIGHT = {
+	winNow: 1,
+	push: 0.75,
+	emergence: 0.5,
+	accumulation: 0.25,
+	teardown: 0.15,
+};
+
+// dv per team-ovr point of fit
+export const TRADE_FIT_DV_SCALE = 0.025;
+
+// Bound on the fit term in dv, so a team with an empty slot can't overpay absurdly
+export const TRADE_FIT_DV_MAX = 1.5;
+
+// A lineup group is a need when its rank-weighted mean shortfall vs the league median reaches this many ovr points
+export const TEAM_NEED_MIN_GAP = 6;
+
+// Injured players out longer than this many games are left out of the lineups the trade fit compares
+export const TRADE_FIT_INJURY_MAX_GAMES = 40;
+
+export const TEAM_NEED_MAX = 3;
+
+// Readable status of each contention phase
+export const CONTENTION_PHASE_STATUS = {
+	teardown: "Seller",
+	accumulation: "Cautious seller",
+	emergence: "Neutral",
+	push: "Cautious buyer",
+	winNow: "Buyer",
+};

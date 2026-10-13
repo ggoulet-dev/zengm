@@ -15,6 +15,7 @@ import {
 import hasTies from "../core/season/hasTies.ts";
 import { getActualPlayThroughInjuries } from "../core/game/loadTeams.ts";
 import { isSport } from "../../common/sportFunctions.ts";
+import { getTeamsStatus } from "../core/team/teamStatus.hockey.ts";
 
 const otherToRanks = (
 	teams: {
@@ -240,12 +241,21 @@ const updatePowerRankings = async (
 			}
 		}
 
+		// Hockey: current phase and needs only exist for the current season
+		const teamsStatus =
+			isSport("hockey") && season === g.get("season")
+				? await getTeamsStatus(teams.map((t) => t.tid))
+				: undefined;
+
 		return {
 			confs: g.get("confs", season),
 			divs: g.get("divs", season),
 			playoffs,
 			season,
-			teams: teamsWithRankings,
+			teams: teamsWithRankings.map((t) => ({
+				...t,
+				teamStatus: teamsStatus?.[t.tid],
+			})),
 			ties: hasTies(season) || ties,
 			otl: g.get("otl", season) || otl,
 		};

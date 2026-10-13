@@ -124,6 +124,7 @@ const Roster = ({
 	showTradingBlock,
 	stats,
 	t,
+	teamStatus,
 	tid,
 	usePts,
 }: View<"roster">) => {
@@ -598,6 +599,7 @@ const Roster = ({
 				showTradeFor={showTradeFor}
 				showTradingBlock={showTradingBlock}
 				t={t}
+				teamStatus={teamStatus}
 				tid={tid}
 				usePts={usePts}
 			/>

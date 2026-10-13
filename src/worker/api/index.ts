@@ -183,6 +183,7 @@ import { env } from "../util/env.ts";
 import { recomputeLocalUITeamOvrs } from "../util/recomputeLocalUITeamOvrs.ts";
 import { initUILocalGames } from "../util/initUILocalGames.ts";
 import { ValueChangeCalculator } from "../core/team/ValueChangeCalculator.ts";
+import { getTeamsStatus } from "../core/team/teamStatus.hockey.ts";
 import type { GenOrderResult } from "../core/draft/genOrder.ts";
 
 const acceptContractNegotiation = async (
@@ -2328,6 +2329,9 @@ export const augmentOffers = async (offers: TradeTeams[]) => {
 		football: ["gp", "keyStats", "av"],
 		hockey: ["gp", "keyStats", "ops", "dps", "ps"],
 	});
+	const teamsStatus = isSport("hockey")
+		? await getTeamsStatus(offers.map((offer) => offer[1].tid))
+		: undefined;
 
 	// Take the pids and dpids in each offer and get the info needed to display the offer
 	return Promise.all(
@@ -2392,6 +2396,7 @@ export const augmentOffers = async (offers: TradeTeams[]) => {
 			return {
 				tid,
 				strategy: t.strategy,
+				teamStatus: teamsStatus?.[tid],
 				won: t.seasonAttrs.won,
 				lost: t.seasonAttrs.lost,
 				tied: t.seasonAttrs.tied,
@@ -5123,6 +5128,7 @@ const proposeTrade = async (forceTrade: boolean, conditions: Conditions) => {
 		dpidsAdd: teams[0].dpids,
 		dpidsRemove: teams[1].dpids,
 		tradingPartnerTid: g.get("userTid"),
+		tradeFit: true,
 	});
 	const aiWillAcceptTrade = dv > 0;
 	if (

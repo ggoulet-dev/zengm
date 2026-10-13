@@ -19,6 +19,17 @@ import {
 	getPhaseContractsFactor,
 	type ContentionPhase,
 } from "./contentionPhase.ts";
+import {
+	buildLineup,
+	getMedianLineup,
+	getPlayerPosOvr,
+	getTradeFit,
+	getTradeFitDv,
+	isOutOfLineup,
+	computeTeamNeeds,
+	type Lineup,
+	type TeamNeed,
+} from "./teamNeeds.hockey.ts";
 
 type Asset =
 	| {
@@ -44,6 +55,8 @@ type ValueScale = {
 	mean: number;
 	std: number;
 };
+
+type PosOvr = ReturnType<typeof getPlayerPosOvr>;
 
 // Hockey: every trade constant (EXPONENT, the AI-AI dv floor, phase factors, the pick floor) was tuned on freshly created random-players leagues. Once farm and prospect players pile up on rosters (and in real-roster leagues, where NHL players and generated prospects sit far apart), the bimodal ovr distribution squeezes p.value: the spread of the players who dress fell from ~0.67 to ~0.45 after 3 seasons, which roughly halved what a star is worth. Values are standardized against the top of each roster and mapped back onto what a new random league produces for that same group.
 const TOP_PLAYERS_PER_TEAM = 20;
@@ -165,6 +178,8 @@ const getPlayers = async ({
 	tradingPartnerTid,
 	contractOverride,
 	valueScale,
+	fitOut,
+	fitIn,
 }: {
 	add: Asset[];
 	remove: Asset[];
@@ -175,6 +190,10 @@ const getPlayers = async ({
 	tradingPartnerTid?: number;
 	contractOverride?: { pid: number; contract: PlayerContract };
 	valueScale: ValueScale | undefined;
+
+	// Hockey: lineup moves of the trade, see getTradeFit
+	fitOut: PosOvr[];
+	fitIn: PosOvr[];
 }) => {
 	const season = g.get("season");
 	const phase = g.get("phase");
@@ -205,6 +224,10 @@ const getPlayers = async ({
 				justDrafted: helpers.justDrafted(p, phase, season),
 			});
 		} else {
+			if (isSport("hockey") && !isOutOfLineup(p)) {
+				fitOut.push(getPlayerPosOvr(p));
+			}
+
 			// Only apply fudge factor to positive assets
 			let fudgedValue = value;
 			if (fudgedValue > 0) {
@@ -226,6 +249,10 @@ const getPlayers = async ({
 	for (const pid of pidsAdd) {
 		const p = await idb.cache.players.get(pid);
 		if (p) {
+			if (isSport("hockey") && !isOutOfLineup(p)) {
+				fitIn.push(getPlayerPosOvr(p));
+			}
+
 			const value = zscore(p.value, valueScale);
 			const contract =
 				contractOverride && contractOverride.pid === pid
@@ -746,6 +773,10 @@ type ValueChangeCache = {
 
 	// Hockey only, see zscore
 	valueScale: ValueScale | undefined;
+
+	// Hockey only, undefined for other sports. Dressing players of each team, and the league median at each position and rank, see getTradeFit.
+	lineups: Record<number, Lineup> | undefined;
+	medianLineup: Lineup | undefined;
 };
 
 type ToUpdate = {
@@ -831,6 +862,23 @@ export class ValueChangeCalculator {
 				? getValueScale(playersByTid)
 				: undefined;
 
+			let lineups: Record<number, Lineup> | undefined;
+			let medianLineup: Lineup | undefined;
+			if (isSport("hockey")) {
+				lineups = {};
+				for (const [tid, players] of playersByTid) {
+					const prevLineup =
+						this.cache && Array.isArray(toUpdate.teams)
+							? this.cache.lineups?.[tid]
+							: undefined;
+					lineups[tid] =
+						prevLineup && !(toUpdate.teams as number[]).includes(tid)
+							? prevLineup
+							: buildLineup(players);
+				}
+				medianLineup = getMedianLineup(Object.values(lineups));
+			}
+
 			return {
 				estPicks,
 				estValues,
@@ -838,6 +886,8 @@ export class ValueChangeCalculator {
 				wps,
 				contentionPhases,
 				valueScale,
+				lineups,
+				medianLineup,
 			};
 		} else {
 			return {
@@ -880,6 +930,15 @@ export class ValueChangeCalculator {
 		return cache.contentionPhases?.[tid];
 	}
 
+	// Hockey only
+	async getTeamNeeds(tid: number): Promise<TeamNeed[]> {
+		const cache = await this.ensureCache();
+		const lineup = cache.lineups?.[tid];
+		return lineup && cache.medianLineup
+			? computeTeamNeeds(lineup, cache.medianLineup)
+			: [];
+	}
+
 	async evaluate({
 		tid,
 		pidsAdd,
@@ -888,6 +947,7 @@ export class ValueChangeCalculator {
 		dpidsRemove,
 		tradingPartnerTid,
 		contractOverride,
+		tradeFit,
 	}: {
 		tid: number;
 		pidsAdd: number[];
@@ -896,6 +956,9 @@ export class ValueChangeCalculator {
 		dpidsRemove: number[];
 		tradingPartnerTid: number | undefined;
 		contractOverride?: { pid: number; contract: PlayerContract };
+
+		// Hockey: price what the trade does to the lineup, for trade paths only
+		tradeFit?: boolean;
 	}): Promise<number> {
 		this.cache = await this.ensureCache();
 
@@ -910,6 +973,8 @@ export class ValueChangeCalculator {
 		}
 
 		const strategy = t.strategy;
+		const fitOut: PosOvr[] = [];
+		const fitIn: PosOvr[] = [];
 
 		await getPlayers({
 			add,
@@ -921,6 +986,8 @@ export class ValueChangeCalculator {
 			tradingPartnerTid,
 			contractOverride,
 			valueScale: this.cache.valueScale,
+			fitOut,
+			fitIn,
 		});
 		await getPicks({
 			cache: this.cache,
@@ -950,7 +1017,16 @@ export class ValueChangeCalculator {
 		);
 		// console.log("Total", valuesRemove);
 
-		return valuesAdd - valuesRemove;
+		let dvFit = 0;
+		const lineup = this.cache.lineups?.[tid];
+		if (tradeFit && contentionPhase && lineup && this.cache.medianLineup) {
+			dvFit = getTradeFitDv(
+				getTradeFit(lineup, this.cache.medianLineup, fitOut, fitIn),
+				contentionPhase,
+			);
+		}
+
+		return valuesAdd - valuesRemove + dvFit;
 	}
 }
 

@@ -76,6 +76,8 @@ const PowerRankings = ({
 		hockey: [POSITIONS, "Position Ranks", "pos"],
 	});
 
+	const showStatus = teams.some((t) => t.teamStatus);
+
 	const superCols = [
 		{
 			title: "",
@@ -87,7 +89,11 @@ const PowerRankings = ({
 		},
 		{
 			title: "",
-			colspan: 5 + (ties ? 1 : 0) + (otl ? 1 : 0),
+			colspan:
+				5 +
+				(ties ? 1 : 0) +
+				(otl ? 1 : 0) +
+				(showStatus ? (challengeNoRatings ? 1 : 2) : 0),
 		},
 		{
 			title: (
@@ -125,6 +131,7 @@ const PowerRankings = ({
 		"L10",
 		`stat:${isSport("basketball") ? "mov" : "diff"}`,
 		"AvgAge",
+		...(showStatus ? ["Status", ...(challengeNoRatings ? [] : ["Needs"])] : []),
 		...otherKeys.map((key) => `${otherKeysPrefix}:${key}`),
 	];
 
@@ -182,6 +189,15 @@ const PowerRankings = ({
 					isSport("basketball") ? "mov" : "diff",
 				),
 				t.powerRankings.avgAge?.toFixed(1),
+				...(showStatus
+					? [
+							{
+								value: t.teamStatus?.status,
+								sortValue: t.teamStatus?.statusRank,
+							},
+							...(challengeNoRatings ? [] : [t.teamStatus?.needs.join(", ")]),
+						]
+					: []),
 				...otherKeys.map((key) => ({
 					value: (
 						<Other

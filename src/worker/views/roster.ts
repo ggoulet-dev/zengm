@@ -19,6 +19,7 @@ import addFirstNameShort from "../util/addFirstNameShort.ts";
 import { getActualPlayThroughInjuries } from "../core/game/loadTeams.ts";
 import { bySport, isSport } from "../../common/sportFunctions.ts";
 import { orderTeams } from "../util/orderTeams.ts";
+import { getTeamsStatus } from "../core/team/teamStatus.hockey.ts";
 
 const sortByPos = (p: {
 	ratings: {
@@ -401,6 +402,11 @@ const updateRoster = async (
 			);
 		}
 
+		const teamStatus =
+			isSport("hockey") && inputs.season === g.get("season")
+				? (await getTeamsStatus([inputs.tid]))[inputs.tid]
+				: undefined;
+
 		return {
 			abbrev: inputs.abbrev,
 			buriedCap,
@@ -432,6 +438,7 @@ const updateRoster = async (
 				!g.get("spectator"),
 			stats,
 			t: t2,
+			teamStatus,
 			tid: inputs.tid,
 			usePts,
 		};

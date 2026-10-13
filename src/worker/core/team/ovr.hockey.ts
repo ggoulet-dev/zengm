@@ -6,7 +6,7 @@ import ovrByPosFactory from "./ovrByPosFactory.ts";
 const intercept = -9.269895772377641;
 
 // minLength - number of players at this position who typically play in a game, barring injuries. These are the only players used when wholeRoster is false (normal power rankings).
-const weights: Record<Position, number[]> = {
+export const weights: Record<Position, number[]> = {
 	C: [0.01062436, 0.0118963, 0.01141282, 0.00359347],
 	W: [
 		0.00802799, 0.00832277, 0.00866636, 0.01008319, 0.00829227, 0.00416982,

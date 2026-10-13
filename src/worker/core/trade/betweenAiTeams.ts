@@ -239,6 +239,7 @@ const attempt = async (
 		dpidsAdd: teams[1].dpids,
 		dpidsRemove: teams[0].dpids,
 		tradingPartnerTid: undefined,
+		tradeFit: true,
 	});
 	// The winNow phase multipliers already make contenders willing to overpay for veterans, so the floor stays uniform - relaxing it further would let buyers bleed their young core for nothing
 	const minDv2 = bySport({

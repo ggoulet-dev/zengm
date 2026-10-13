@@ -155,6 +155,7 @@ const TopStuff = ({
 	showTradeFor,
 	showTradingBlock,
 	t,
+	teamStatus,
 	tid,
 	usePts,
 }: Pick<
@@ -174,6 +175,7 @@ const TopStuff = ({
 	| "showTradeFor"
 	| "showTradingBlock"
 	| "t"
+	| "teamStatus"
 	| "tid"
 	| "usePts"
 > & {
@@ -355,6 +357,14 @@ const TopStuff = ({
 						) : null}
 						{isCurrentSeason && showTradeFor ? (
 							<div>Strategy: {t.strategy}</div>
+						) : null}
+						{teamStatus?.status ? (
+							<div>
+								Status: {teamStatus.status}
+								{challengeNoRatings
+									? null
+									: `, needs: ${teamStatus.needs.length > 0 ? teamStatus.needs.join(", ") : "none"}`}
+							</div>
 						) : null}
 					</div>
 				</div>

@@ -112,6 +112,7 @@ const updateUserRoster = async (
 								dpidsAdd: offer.dpidsUser,
 								dpidsRemove: offer.dpids,
 								tradingPartnerTid: g.get("userTid"),
+								tradeFit: true,
 							});
 							const willing = dv > 0;
 

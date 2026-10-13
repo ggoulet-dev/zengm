@@ -58,6 +58,7 @@ const propose = async (
 		dpidsAdd: teams[0].dpids,
 		dpidsRemove: teams[1].dpids,
 		tradingPartnerTid: g.get("userTid"),
+		tradeFit: true,
 	});
 
 	if (dv > 0 || forceTrade) {

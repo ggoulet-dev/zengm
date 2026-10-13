@@ -209,6 +209,7 @@ const tryAddAsset = async (
 			dpidsAdd: userDpids,
 			dpidsRemove: otherDpids,
 			tradingPartnerTid: teams[0].tid,
+			tradeFit: true,
 		});
 	}
 
@@ -373,6 +374,7 @@ const makeItWork = async (
 		dpidsAdd: teams[0].dpids,
 		dpidsRemove: teams[1].dpids,
 		tradingPartnerTid: teams[0].tid,
+		tradeFit: true,
 	});
 
 	if (prevDv > 0) {
@@ -406,6 +408,7 @@ const makeItWork = async (
 				dpidsAdd: prevTeams[0].dpids,
 				dpidsRemove: prevTeams[1].dpids,
 				tradingPartnerTid: prevTeams[0].tid,
+				tradeFit: true,
 			});
 
 			if (dv > 0) {
@@ -424,6 +427,7 @@ const makeItWork = async (
 			dpidsAdd: newTeams[0].dpids,
 			dpidsRemove: newTeams[1].dpids,
 			tradingPartnerTid: newTeams[0].tid,
+			tradeFit: true,
 		});
 
 		// If adding assets moves the trade in the wrong direction, stop

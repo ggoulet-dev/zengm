@@ -1,4 +1,4 @@
-import { bySport } from "../../common/sportFunctions.ts";
+import { bySport, isSport } from "../../common/sportFunctions.ts";
 import { trade } from "../core/index.ts";
 import { idb } from "../db/index.ts";
 import { g, helpers } from "../util/index.ts";
@@ -9,6 +9,7 @@ import { ValueChangeCalculator } from "../core/team/ValueChangeCalculator.ts";
 import { clausesEnabled } from "../core/player/clause.hockey.ts";
 import { decideTradeConsent } from "../core/trade/clauseConsent.hockey.ts";
 import type { ConsentCache } from "../core/trade/clauseConsent.hockey.ts";
+import { getTeamsStatus } from "../core/team/teamStatus.hockey.ts";
 
 const getSummaryTeam = (summary: TradeSummary, i: 0 | 1) => {
 	return {
@@ -81,6 +82,7 @@ const validateTeams = async () => {
 			dpidsAdd: teams[0].dpids,
 			dpidsRemove: teams[1].dpids,
 			tradingPartnerTid: g.get("userTid"),
+			tradeFit: true,
 		})
 		.then((dv) => {
 			console.log(dv);
@@ -267,6 +269,9 @@ const updateTrade = async () => {
 		stats,
 		strategy: t.strategy,
 		summary,
+		teamStatus: isSport("hockey")
+			? (await getTeamsStatus([otherTid]))[otherTid]
+			: undefined,
 		won: t.seasonAttrs.won,
 		lost: t.seasonAttrs.lost,
 		teams: teams2,

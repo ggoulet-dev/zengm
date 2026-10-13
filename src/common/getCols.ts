@@ -3271,6 +3271,10 @@ const cols: {
 		sortType: "number",
 	},
 	Name: {},
+	Needs: {
+		desc: "Lineup slots where the team is well below the league median",
+		sortType: "string",
+	},
 	Normal: {
 		desc: "Normal Difficulty",
 		sortSequence: ["desc", "asc"],
@@ -3488,6 +3492,9 @@ const cols: {
 	Start: {
 		sortSequence: ["desc", "asc"],
 		sortType: "number",
+	},
+	Status: {
+		desc: "Where the team stands in its competitive cycle, which sets how it values veterans, prospects and draft picks",
 	},
 	Strategy: {},
 	T: {

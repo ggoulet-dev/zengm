@@ -12,7 +12,7 @@ import { g, helpers, local, logEvent } from "../../util/index.ts";
 import type { Conditions, PhaseReturn } from "../../../common/types.ts";
 import { last, orderBy } from "../../../common/utils.ts";
 import { getNumPlayersTradedAwayNormalizedAll } from "../player/getNumPlayersTradedAwayNormalized.ts";
-import { bySport } from "../../../common/sportFunctions.ts";
+import { bySport, isSport } from "../../../common/sportFunctions.ts";
 import { ValueChangeCalculator } from "../team/ValueChangeCalculator.ts";
 import {
 	isRfaEligible,
@@ -340,7 +340,14 @@ const newPhaseResignPlayers = async (
 			}
 
 			if (!reSignPlayer) {
+				const tidLeft = p.tid;
 				player.addToFreeAgents(p, numPlayersTradedAwayNormalized);
+				// Hockey: the lineup cache feeds the trade fit
+				if (isSport("hockey")) {
+					valueChangeCalculator.invalidateCache({
+						teams: [tidLeft],
+					});
+				}
 			}
 
 			// Delete rookieResign for AI players, since we're done re-signing them. Leave it for user players.

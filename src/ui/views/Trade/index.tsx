@@ -248,6 +248,7 @@ const Trade = (props: View<"trade">) => {
 		stats,
 		strategy,
 		teams,
+		teamStatus,
 		tied,
 		userPicks,
 		userRoster,
@@ -381,7 +382,15 @@ const Trade = (props: View<"trade">) => {
 						<div className="text-nowrap me-2">
 							{won}-{lost}
 							{otl > 0 ? <>-{otl}</> : null}
-							{tied > 0 ? <>-{tied}</> : null}, {strategy}
+							{tied > 0 ? <>-{tied}</> : null}, {teamStatus?.status ?? strategy}
+							{teamStatus && !challengeNoRatings ? (
+								<>
+									, needs:{" "}
+									{teamStatus.needs.length > 0
+										? teamStatus.needs.join(", ")
+										: "none"}
+								</>
+							) : null}
 						</div>
 						<SaveTrade
 							className="ms-auto"

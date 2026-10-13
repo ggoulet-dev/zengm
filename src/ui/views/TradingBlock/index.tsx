@@ -155,6 +155,7 @@ export const Offer = (props: OfferProps) => {
 		salaryCapType,
 		strategy,
 		summary,
+		teamStatus,
 		tid,
 		teamInfo,
 	} = props;
@@ -207,7 +208,10 @@ export const Offer = (props: OfferProps) => {
 				style={{ maxWidth: 500 }}
 			>
 				<div>
-					{helpers.formatRecord(props)}, {strategy},{" "}
+					{helpers.formatRecord(props)}, {teamStatus?.status ?? strategy},{" "}
+					{teamStatus && !challengeNoRatings
+						? `needs: ${teamStatus.needs.length > 0 ? teamStatus.needs.join(", ") : "none"}, `
+						: null}
 					{helpers.formatCurrency(salaryCapOrPayroll / 1000, "M")}{" "}
 					{salaryCapOrPayrollText}
 				</div>
@@ -312,12 +316,15 @@ export const OfferTable = ({
 } & Pick<LocalStateUI, "salaryCap" | "salaryCapType">) => {
 	const { teamInfoCache, userTid } = useLocal(["teamInfoCache", "userTid"]);
 
+	const hasStatus = offers.some((offer) => offer.teamStatus);
+	const showNeeds = hasStatus && !challengeNoRatings;
 	const offerCols = getCols(
 		[
 			"",
 			"Team",
 			"Record",
-			"Strategy",
+			hasStatus ? "Status" : "Strategy",
+			...(showNeeds ? ["Needs"] : []),
 			"Ovr",
 			"Ovr",
 			salaryCapType === "none" ? "Payroll" : "Cap Space",
@@ -334,11 +341,12 @@ export const OfferTable = ({
 			},
 		},
 	);
-	offerCols[4]!.title = "Your Ovr";
-	offerCols[4]!.desc = "Your team's change in ovr rating";
-	offerCols[5]!.title = "Other Ovr";
-	offerCols[5]!.desc = "Other team's change in ovr rating";
-	offerCols.splice(6, 0, ...assetCols);
+	const ovrIndex = showNeeds ? 5 : 4;
+	offerCols[ovrIndex]!.title = "Your Ovr";
+	offerCols[ovrIndex]!.desc = "Your team's change in ovr rating";
+	offerCols[ovrIndex + 1]!.title = "Other Ovr";
+	offerCols[ovrIndex + 1]!.desc = "Other team's change in ovr rating";
+	offerCols.splice(ovrIndex + 2, 0, ...assetCols);
 
 	const offerRows = offers.map((offer, i) => {
 		const salaryCapOrPayroll =
@@ -373,7 +381,13 @@ export const OfferTable = ({
 					{t.abbrev}
 				</a>,
 				helpers.formatRecord(offer),
-				offer.strategy,
+				hasStatus
+					? {
+							value: offer.teamStatus?.status,
+							sortValue: offer.teamStatus?.statusRank,
+						}
+					: offer.strategy,
+				...(showNeeds ? [offer.teamStatus?.needs.join(", ")] : []),
 				!challengeNoRatings
 					? {
 							value: (
