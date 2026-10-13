@@ -7,6 +7,24 @@ $dropdown-link-active-bg: #343a40; // Matches hover: $gray-100
 // For datatable.scss
 $sorting-highlight-bg: #424549; // Matches var(--bs-table-hover-bg) but without transparency, which is needed for sticky-x
 
+// "Patinoire" tokens: same names as light, dark values (white on $gm-blue/-dark and $gm-accent stays >= 4.5:1)
+$gm-ink: #1a2a40;
+$gm-ice: #0b1420;
+$gm-surface: #121e2e;
+$gm-line: #24344a;
+$gm-line-soft: #1a283a;
+$gm-text: #e6ecf2;
+$gm-muted: #9aa8b8;
+$gm-accent: #d63a31;
+$gm-blue: #2f6fe0;
+$gm-blue-dark: #2a5cc0;
+$gm-blue-soft: #17305c;
+$gm-blue-soft-ink: #a9c7ff;
+$gm-blue-wash: #0f1d33;
+$gm-amber: #f59e0b;
+$gm-amber-soft: #3a2410;
+$gm-amber-ink: #fdba74;
+
 $white: #212529;
 $gray-100: #343a40;
 $gray-200: #495057;
@@ -29,7 +47,7 @@ $green: lighten(#28a745, 10);
 $teal: lighten(#20c997, 20);
 $cyan: lighten(#17a2b8, 20);
 
-$primary: $orange;
+$primary: #6aa3ff;
 $secondary: $gray-300;
 $body-secondary-color: $gray-400; // Previously was $text-muted before Bootstrap 5.3
 $input-placeholder-color: $gray-400;
@@ -37,7 +55,7 @@ $input-placeholder-color: $gray-400;
 $table-bg-scale: 70%;
 $table-hover-bg-factor: 0.1;
 
-$border-color: $gray-200;
+$border-color: $gm-line;
 
 // Otherwise, it complains about contrast for buttons
 $min-contrast-ratio: 3;
@@ -228,6 +246,17 @@ a.god-mode.active {
 .sidebar a.god-mode.active {
 	background-color: darken($purple, 10);
 	color: $primary;
+}
+
+// The light amber fill would fail contrast with the white label
+.play-button-danger {
+	background-color: darken($gm-amber, 30);
+
+	&:hover,
+	&:active,
+	&:focus {
+		background-color: darken($gm-amber, 35);
+	}
 }
 
 .play-button-success {

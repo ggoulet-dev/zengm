@@ -55,7 +55,7 @@ table.table {
 	}
 
 	.sorting {
-		background-color: $white !important;
+		background-color: var(--gm-surface) !important;
 	}
 
 	.sorting_highlight {
@@ -106,5 +106,24 @@ table.table thead .sorting_desc_disabled {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+}
+
+table.table {
+	font-variant-numeric: tabular-nums;
+	--bs-table-striped-bg: var(--gm-blue-wash);
+	--bs-table-hover-bg: var(--gm-blue-wash);
+
+	thead th {
+		border-bottom: 1px solid var(--gm-line);
+		color: var(--gm-muted);
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+
+	> :not(caption) > * > * {
+		border-bottom-color: var(--gm-line-soft);
 	}
 }

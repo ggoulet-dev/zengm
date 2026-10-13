@@ -1,0 +1,159 @@
+// "Patinoire" redesign tokens. dark.scss overrides the !default values before importing light.
+@import "gm-vars";
+:root {
+	--gm-ink: #{$gm-ink};
+	--gm-ice: #{$gm-ice};
+	--gm-surface: #{$gm-surface};
+	--gm-line: #{$gm-line};
+	--gm-line-soft: #{$gm-line-soft};
+	--gm-text: #{$gm-text};
+	--gm-muted: #{$gm-muted};
+	--gm-accent: #{$gm-accent};
+	--gm-blue: #{$gm-blue};
+	--gm-blue-dark: #{$gm-blue-dark};
+	--gm-blue-soft: #{$gm-blue-soft};
+	--gm-blue-wash: #{$gm-blue-wash};
+	--gm-blue-soft-ink: #{$gm-blue-soft-ink};
+	--gm-amber: #{$gm-amber};
+	--gm-amber-soft: #{$gm-amber-soft};
+	--gm-amber-ink: #{$gm-amber-ink};
+	--gm-sidebar-bg: #{$gm-sidebar-bg};
+	--gm-sidebar-text: #{$gm-sidebar-text};
+	--gm-sidebar-muted: #{$gm-sidebar-muted};
+	--gm-sidebar-hover: #{$gm-sidebar-hover};
+	--gm-sidebar-active: #{$gm-sidebar-active};
+	--gm-font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+	--gm-font-body: "IBM Plex Sans", system-ui, sans-serif;
+}
+
+.gm-display {
+	font-family: var(--gm-font-display);
+	font-variant-numeric: tabular-nums;
+	font-weight: 700;
+	line-height: 1.05;
+}
+
+.gm-label {
+	font-size: 11px;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--gm-muted);
+	font-weight: 600;
+}
+
+.gm-card {
+	background: var(--gm-surface);
+	border: 1px solid var(--gm-line);
+	border-radius: 12px;
+	min-width: 0;
+}
+
+// Identity band (team / player hero): always dark, in both themes.
+.gm-card-dark {
+	background: #0e1a2b;
+	border: 1px solid #0e1a2b;
+	border-radius: 12px;
+	color: #fff;
+	.gm-label {
+		color: #8c9bb0;
+	}
+	a:not(.btn, .gm-chip) {
+		color: #9dbcf0;
+		&:hover {
+			color: #fff;
+		}
+	}
+}
+
+.gm-chip {
+	display: inline-flex;
+	align-items: center;
+	height: 22px;
+	padding: 0 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	white-space: nowrap;
+	&.gm-chip-blue {
+		background: var(--gm-blue);
+		color: #fff;
+	}
+	&.gm-chip-blue-soft {
+		background: var(--gm-blue-soft);
+		color: var(--gm-blue-soft-ink);
+	}
+	&.gm-chip-amber {
+		background: var(--gm-amber-soft);
+		color: var(--gm-amber-ink);
+	}
+	&.gm-chip-ink {
+		background: var(--gm-ink);
+		color: #fff;
+	}
+	&.gm-chip-muted {
+		background: var(--gm-line-soft);
+		color: var(--gm-muted);
+	}
+	&.gm-chip-accent {
+		background: var(--gm-accent);
+		color: #fff;
+	}
+}
+
+// Overall badge: one hue, lightness carries the tier.
+.gm-ovr {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 32px;
+	height: 22px;
+	padding: 0 4px;
+	border-radius: 6px;
+	font-family: var(--gm-font-display);
+	font-weight: 700;
+	font-size: 15px;
+	font-variant-numeric: tabular-nums;
+	&.gm-ovr-80 {
+		background: var(--gm-blue-dark);
+		color: #fff;
+	}
+	&.gm-ovr-70 {
+		background: var(--gm-blue);
+		color: #fff;
+	}
+	&.gm-ovr-60 {
+		background: var(--gm-blue-soft);
+		color: var(--gm-blue-soft-ink);
+	}
+	&.gm-ovr-low {
+		background: var(--gm-line-soft);
+		color: var(--gm-muted);
+	}
+}
+
+.gm-btn-accent {
+	background: var(--gm-accent);
+	border-color: var(--gm-accent);
+	color: #fff;
+	font-weight: 600;
+	&:hover,
+	&:focus,
+	&:active {
+		background: color-mix(in srgb, var(--gm-accent) 88%, #000);
+		border-color: color-mix(in srgb, var(--gm-accent) 88%, #000);
+		color: #fff;
+	}
+}
+
+.gm-meter {
+	height: 8px;
+	border-radius: 4px;
+	background: var(--gm-line-soft);
+	overflow: hidden;
+	> div {
+		height: 100%;
+		border-radius: 4px;
+		background: var(--gm-blue);
+	}
+}

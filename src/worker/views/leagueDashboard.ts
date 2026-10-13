@@ -8,6 +8,8 @@ import { getMaxPlayoffSeed } from "./standings.ts";
 import addFirstNameShort from "../util/addFirstNameShort.ts";
 import { bySport, isSport } from "../../common/sportFunctions.ts";
 import { orderTeams } from "../util/orderTeams.ts";
+import { getProcessedGames } from "../util/getProcessedGames.ts";
+import { getTeamsStatus } from "../core/team/teamStatus.hockey.ts";
 
 const updateInbox = async (inputs: unknown, updateEvents: UpdateEvents) => {
 	if (updateEvents.includes("firstRun") || updateEvents.includes("newPhase")) {
@@ -66,6 +68,101 @@ const updateTeam = async (inputs: unknown, updateEvents: UpdateEvents) => {
 			playoffRoundsWon,
 			roundsWonText,
 		};
+	}
+};
+
+const NUM_RECENT_GAMES = 5;
+
+const updateGames = async (inputs: unknown, updateEvents: UpdateEvents) => {
+	if (
+		updateEvents.includes("firstRun") ||
+		updateEvents.includes("gameSim") ||
+		updateEvents.includes("newPhase")
+	) {
+		const userTid = g.get("userTid");
+		const currentSeason = g.get("season");
+
+		const getOpp = async (tid: number) => {
+			const [t, ts] = await Promise.all([
+				idb.cache.teams.get(tid),
+				idb.cache.teamSeasons.indexGet("teamSeasonsBySeasonTid", [
+					currentSeason,
+					tid,
+				]),
+			]);
+			return {
+				tid,
+				abbrev: ts?.abbrev ?? t?.abbrev ?? "",
+				region: ts?.region ?? t?.region ?? "",
+				name: ts?.name ?? t?.name ?? "",
+				won: ts?.won ?? 0,
+				lost: ts?.lost ?? 0,
+				tied: ts?.tied ?? 0,
+				otl: ts?.otl ?? 0,
+			};
+		};
+
+		const schedule = await season.getSchedule();
+		const nextGame = schedule.find(
+			(game) => game.homeTid === userTid || game.awayTid === userTid,
+		);
+		const nextGameInfo = nextGame
+			? {
+					home: nextGame.homeTid === userTid,
+					opp: await getOpp(
+						nextGame.homeTid === userTid ? nextGame.awayTid : nextGame.homeTid,
+					),
+				}
+			: null;
+
+		// getProcessedGames returns newest first
+		const played = (
+			await getProcessedGames({ tid: userTid, season: currentSeason })
+		).slice(0, NUM_RECENT_GAMES);
+		const recentGames = await Promise.all(
+			played.map(async (gm) => {
+				const won = gm.won.tid === userTid;
+				const winner = gm.won;
+				const loser = gm.lost;
+				const user = won ? winner : loser;
+				const opp = won ? loser : winner;
+				const tied = winner.pts === loser.pts && winner.sPts === undefined;
+				const otl =
+					!won && !tied && gm.overtimes > 0 && g.get("otl", "current");
+				return {
+					gid: gm.gid,
+					home: gm.teams[0].tid === userTid,
+					oppAbbrev: (await getOpp(opp.tid)).abbrev,
+					pts: user.pts,
+					oppPts: opp.pts,
+					result: (tied ? "T" : won ? "W" : otl ? "OTL" : "L") as
+						| "W"
+						| "L"
+						| "T"
+						| "OTL",
+					shootout: user.sPts !== undefined,
+					overtimes: gm.overtimes,
+				};
+			}),
+		);
+
+		return { nextGame: nextGameInfo, recentGames };
+	}
+};
+
+const updateTeamStatus = async (
+	inputs: unknown,
+	updateEvents: UpdateEvents,
+) => {
+	if (
+		isSport("hockey") &&
+		(updateEvents.includes("firstRun") ||
+			updateEvents.includes("playerMovement") ||
+			updateEvents.includes("newPhase"))
+	) {
+		const userTid = g.get("userTid");
+		const teamStatus = (await getTeamsStatus([userTid]))[userTid];
+		return { teamStatus: teamStatus?.status };
 	}
 };
 
@@ -640,7 +737,7 @@ const updateNewsFeed = async (inputs: unknown, updateEvents: UpdateEvents) => {
 };
 
 export default async (inputs: unknown, updateEvents: UpdateEvents) => {
-	// Woo TypeScript, gotta break this up into 3 parts or it just says fuck it and calls it any
+	// Woo TypeScript, gotta break this up into 4 parts or it just says fuck it and calls it any
 	const part1 = Object.assign(
 		{},
 		await updateInbox(inputs, updateEvents),
@@ -659,5 +756,11 @@ export default async (inputs: unknown, updateEvents: UpdateEvents) => {
 		await updateStandings(inputs, updateEvents),
 	);
 
-	return Object.assign({}, part1, part2, part3);
+	const part4 = Object.assign(
+		{},
+		await updateGames(inputs, updateEvents),
+		await updateTeamStatus(inputs, updateEvents),
+	);
+
+	return Object.assign({}, Object.assign({}, part1, part4), part2, part3);
 };

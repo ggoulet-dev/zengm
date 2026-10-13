@@ -1,0 +1,23 @@
+// "Patinoire" redesign variables, kept apart so light.scss can use them before Bootstrap is imported.
+$gm-ink: #0e1a2b !default;
+$gm-ice: #f3f6f9 !default;
+$gm-surface: #ffffff !default;
+$gm-line: #dce3ea !default;
+$gm-line-soft: #eef2f6 !default;
+$gm-text: #0e1a2b !default;
+$gm-muted: #4f5d6e !default;
+$gm-accent: #c8322a !default;
+$gm-blue: #1d5fd1 !default;
+$gm-blue-dark: #0e3f96 !default;
+$gm-blue-soft: #d6e4fa !default;
+$gm-blue-wash: #eef4fd !default;
+$gm-amber: #b45309 !default;
+$gm-amber-soft: #fde7d3 !default;
+$gm-amber-ink: #8a3d06 !default;
+$gm-sidebar-bg: #0e1a2b !default;
+$gm-sidebar-text: #c9d4e0 !default;
+$gm-sidebar-muted: #8c9bb0 !default;
+$gm-sidebar-hover: #18273b !default;
+$gm-sidebar-active: #1c2c42 !default;
+// Text on the soft blue fills (.gm-ovr-60, .gm-chip-blue-soft); dark theme needs a light one.
+$gm-blue-soft-ink: $gm-blue-dark !default;

@@ -56,14 +56,14 @@ const Leaders = ({
 	teamLeaders,
 }: Pick<View<"leagueDashboard">, "leagueLeaders" | "teamLeaders">) => (
 	<>
-		<h2>Team Leaders</h2>
+		<h3 className="gm-label mb-2">Team Leaders</h3>
 		<div className="mb-3">
 			{teamLeaders.map((leader) => (
 				<Leader key={leader.stat} {...leader} />
 			))}
 			<a href={helpers.leagueUrl(["roster"])}>» Full Roster</a>
 		</div>
-		<h2>League Leaders</h2>
+		<h3 className="gm-label mb-2">League Leaders</h3>
 		<div className="mb-3">
 			{leagueLeaders.map((leader) => (
 				<Leader key={leader.stat} {...leader} />

@@ -83,7 +83,7 @@ const PlayMenu = ({
 			<Dropdown.Toggle
 				className={clsx(
 					"play-button",
-					spectator ? "play-button-danger" : "play-button-success",
+					spectator ? "play-button-danger" : "gm-btn-accent",
 				)}
 				id="play-button"
 				as={Nav.Link}

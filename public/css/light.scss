@@ -33,11 +33,34 @@ $grid-gutter-width: 1rem; // Needs to decrease too, or it overflows
 $font-size-base: 0.8125rem;
 $black: #000 !default;
 
+@import "gm-vars";
+// !default so dark.scss can set its own values first
+$primary: $gm-blue !default;
+$body-bg: $gm-ice !default;
+$body-color: $gm-text !default;
+$border-color: $gm-line !default;
+$table-bg: $gm-surface !default;
+$card-bg: $gm-surface !default;
+$input-bg: $gm-surface !default;
+$dropdown-bg: $gm-surface !default;
+$modal-content-bg: $gm-surface !default;
+
 // Taken from Bootstrap 4, for consistency
 $font-family-sans-serif:
-	-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
-	Arial, "Noto Sans", "Liberation Sans", sans-serif, "Apple Color Emoji",
-	"Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+	"IBM Plex Sans",
+	-apple-system,
+	BlinkMacSystemFont,
+	"Segoe UI",
+	Roboto,
+	"Helvetica Neue",
+	Arial,
+	"Noto Sans",
+	"Liberation Sans",
+	sans-serif,
+	"Apple Color Emoji",
+	"Segoe UI Emoji",
+	"Segoe UI Symbol",
+	"Noto Color Emoji";
 $font-family-monospace:
 	SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
 	monospace;
@@ -140,7 +163,10 @@ $flag-icon-css-path: "/img/flags";
 }
 
 h1 {
-	font-size: 24px;
+	font-family: var(--gm-font-display);
+	font-size: 28px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
 }
 h2 {
 	font-size: 20px;
@@ -248,13 +274,14 @@ a.god-mode.active {
 		background-color: shade-color($green, $btn-hover-bg-shade-amount);
 	}
 }
+// Amber, not red: red is reserved for the Play button
 .play-button-danger {
-	background-color: $red;
+	background-color: var(--gm-amber);
 
 	&:hover,
 	&:active,
 	&:focus {
-		background-color: shade-color($red, $btn-hover-bg-shade-amount);
+		background-color: color-mix(in srgb, var(--gm-amber) 88%, #000);
 	}
 }
 
@@ -731,7 +758,7 @@ tr.table-warning:hover > td {
 }
 
 .multi-team-menu {
-	background-color: $white;
+	background-color: var(--gm-surface);
 	opacity: 0.9;
 	position: fixed;
 	right: 6px;
@@ -781,7 +808,10 @@ tr.table-warning:hover > td {
 }
 
 .navbar-border {
-	border-bottom: 1px solid $gray-200;
+	border-bottom: 1px solid var(--gm-line);
+}
+.navbar.bg-light {
+	background-color: var(--gm-surface) !important;
 }
 
 .dropdown-links .nav-item,
@@ -1738,14 +1768,14 @@ tr.text-body-secondary {
 
 @include media-breakpoint-down(md) {
 	.live-game-score-wrapper {
-		background-color: $white !important;
+		background-color: var(--gm-surface) !important;
 	}
 	.live-game-score-actual {
 		width: 100%;
 	}
 
 	.live-game-score-actual-stuck {
-		background-color: $white;
+		background-color: var(--gm-surface);
 	}
 }
 
@@ -1756,3 +1786,5 @@ tr.text-body-secondary {
 		border-top: 0;
 	}
 }
+
+@import "gm-theme";

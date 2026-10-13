@@ -19,7 +19,7 @@ const TeamStats = ({
 	teamStats,
 }: Pick<View<"leagueDashboard">, "teamStats">) => (
 	<>
-		<h2>Team Stats</h2>
+		<h3 className="gm-label mb-2">Team Stats</h3>
 		<div className="mb-3">
 			{teamStats.map((teamStat) => (
 				<TeamStat key={teamStat.stat} {...teamStat} />

@@ -23,7 +23,11 @@ import type {
 } from "../../components/DataTable/index.tsx";
 import { wrappedPlayerNameLabels } from "../../components/PlayerNameLabels.tsx";
 import { wrappedMood } from "../../components/Mood.tsx";
-import { wrappedRatingWithChange } from "../../components/RatingWithChange.tsx";
+import {
+	RatingWithChange,
+	wrappedRatingWithChange,
+} from "../../components/RatingWithChange.tsx";
+import { OvrBadge } from "../../components/OvrBadge.tsx";
 import type { BulkAction } from "../../components/DataTable/BulkActions.tsx";
 import { groupByUnique } from "../../../common/utils.ts";
 import { CountryFlag } from "../../components/CountryFlag.tsx";
@@ -476,7 +480,18 @@ const Roster = ({
 				p.ratings.pos,
 				p.age,
 				showRatings
-					? wrappedRatingWithChange(p.ratings.ovr, p.ratings.dovr)
+					? {
+							...wrappedRatingWithChange(p.ratings.ovr, p.ratings.dovr),
+							value: (
+								<span className="d-inline-flex align-items-center gap-1">
+									<OvrBadge ovr={p.ratings.ovr} />
+									<RatingWithChange change={p.ratings.dovr} />
+									{p.injury.gamesRemaining > 0 ? (
+										<span className="gm-chip gm-chip-amber">INJ</span>
+									) : null}
+								</span>
+							),
+						}
 					: null,
 				showRatings
 					? wrappedRatingWithChange(p.ratings.pot, p.ratings.dpot)

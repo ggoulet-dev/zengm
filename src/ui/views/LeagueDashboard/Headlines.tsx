@@ -39,9 +39,7 @@ const Headlines = ({ events, season, teams, userTid }: HeadlinesProps) => {
 
 	return (
 		<>
-			<h2 className="mt-3" style={{ marginBottom: "-0.5rem" }}>
-				League Headlines
-			</h2>
+			<h3 className="gm-label mb-0">League Headlines</h3>
 			<div className="row mb-1">
 				<AnimatePresence initial={false}>
 					{throttledEvents.map((event) => {

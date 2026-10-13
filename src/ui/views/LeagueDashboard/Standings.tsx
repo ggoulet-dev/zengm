@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import type { CSSProperties } from "react";
 import { helpers } from "../../util/helpers.ts";
 import { ColPtsOrGB, TeamColumn } from "../Standings.tsx";
 import type { View } from "../../../common/types.ts";
@@ -30,7 +31,7 @@ const Standings = ({
 
 	return (
 		<>
-			<table className="table table-striped table-borderless table-sm mb-1">
+			<table className="table table-borderless table-sm mb-1">
 				<thead>
 					<tr>
 						<th style={width100}>{playoffsByConf ? "Conference" : "League"}</th>
@@ -51,8 +52,14 @@ const Standings = ({
 										(i === maxPlayoffSeed - 1 ||
 											i === maxPlayoffSeedNoPlayIn - 1) &&
 										i < confOrAllTeams.length - 1,
-									"table-info": t.tid === userTid,
 								})}
+								style={
+									t.tid === userTid
+										? ({
+												"--bs-table-bg": "var(--gm-blue-wash)",
+											} as CSSProperties)
+										: undefined
+								}
 							>
 								<TeamColumn rank={t.rank} maxRank={maxRank} t={t} />
 								<td className="text-end">
