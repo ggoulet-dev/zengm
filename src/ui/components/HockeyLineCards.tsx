@@ -4,6 +4,7 @@ import { NUM_LINES } from "../../common/constants.hockey.ts";
 import { range } from "../../common/utils.ts";
 import { helpers } from "../util/helpers.ts";
 import { PlayerNameLabels } from "./PlayerNameLabels.tsx";
+import { OvrBadge } from "./OvrBadge.tsx";
 import { PlayerPicture } from "./PlayerPicture.tsx";
 
 const getSlots = (pos: string) => {
@@ -40,8 +41,6 @@ const getSlots = (pos: string) => {
 		displayOrder: [0, 1],
 	};
 };
-
-const CARD_WIDTH = 230;
 
 export const HockeyLineCards = ({
 	challengeNoRatings,
@@ -98,9 +97,14 @@ export const HockeyLineCards = ({
 		if (!p) {
 			return (
 				<div
-					className="card justify-content-center text-center text-body-secondary"
+					className="d-flex align-items-center justify-content-center small"
 					key={`empty-${index}`}
-					style={{ width: CARD_WIDTH }}
+					style={{
+						minHeight: 48,
+						border: "1px dashed var(--gm-line)",
+						borderRadius: 8,
+						color: "var(--gm-muted)",
+					}}
 				>
 					Empty
 				</div>
@@ -121,74 +125,95 @@ export const HockeyLineCards = ({
 
 		return (
 			<div
-				className={clsx("card", selected && "border-primary shadow")}
+				className="d-flex align-items-center gap-2 px-2"
 				key={p.pid}
 				onClick={() => {
 					handleClick(index);
 				}}
 				role={editable ? "button" : undefined}
-				style={{ width: CARD_WIDTH }}
+				style={{
+					minHeight: 48,
+					border: `1px solid ${selected ? "var(--gm-blue)" : "var(--gm-line-soft)"}`,
+					borderRadius: 8,
+					background: selected ? "var(--gm-blue-wash)" : "transparent",
+				}}
 			>
-				<div className="card-body p-2 d-flex align-items-center gap-2">
-					<div
-						className="flex-shrink-0 overflow-hidden"
-						style={{ width: 48, height: 48 }}
-					>
-						<PlayerPicture
-							colors={teamColors}
-							face={p.face}
-							imgURL={p.imgURL}
-							jersey={teamJersey}
-							lazy
+				<span
+					className={clsx(
+						"gm-chip flex-shrink-0",
+						slotLabel === "C" ? "gm-chip-blue" : "gm-chip-muted",
+					)}
+				>
+					{slotLabel2}
+				</span>
+				<div
+					className="flex-shrink-0 overflow-hidden"
+					style={{ width: 40, height: 40 }}
+				>
+					<PlayerPicture
+						colors={teamColors}
+						face={p.face}
+						imgURL={p.imgURL}
+						jersey={teamJersey}
+						lazy
+					/>
+				</div>
+				<div className="flex-grow-1 overflow-hidden">
+					<div className="text-nowrap text-truncate">
+						<PlayerNameLabels
+							pid={p.pid}
+							injury={p.injury}
+							skills={p.ratings.skills}
+							defaultWatch={p.watch}
+							firstName={p.firstName}
+							firstNameShort={p.firstNameShort}
+							lastName={p.lastName}
 						/>
 					</div>
-					<div className="overflow-hidden">
-						<div className="text-nowrap">
-							<PlayerNameLabels
-								pid={p.pid}
-								injury={p.injury}
-								skills={p.ratings.skills}
-								defaultWatch={p.watch}
-								firstName={p.firstName}
-								firstNameShort={p.firstNameShort}
-								lastName={p.lastName}
-							/>
-						</div>
-						<div className="text-nowrap small">
-							{slotLabel !== undefined ? (
-								<span
-									className={clsx(
-										"badge",
-										slotLabel === "C" ? "text-bg-primary" : "text-bg-secondary",
-									)}
-								>
-									{slotLabel}
-								</span>
-							) : (
-								<span className="fw-bold">{slotLabel2}</span>
-							)}
-							{naturalPos !== ratingPos2 ? (
-								<span
-									className={
-										validPositions.includes(naturalPos)
-											? "text-body-secondary"
-											: "text-danger"
-									}
-								>
-									{" "}
-									({naturalPos})
-								</span>
-							) : null}
-							{ovr !== undefined ? <> · {ovr} ovr</> : null}
-						</div>
-						<div className="text-nowrap small text-body-secondary">
-							{statsLine}
-						</div>
+					<div
+						className="text-nowrap text-truncate small"
+						style={{ color: "var(--gm-muted)" }}
+					>
+						{naturalPos !== ratingPos2 ? (
+							<span
+								style={
+									validPositions.includes(naturalPos)
+										? undefined
+										: { color: "var(--gm-accent)" }
+								}
+							>
+								({naturalPos}){" "}
+							</span>
+						) : null}
+						{statsLine}
 					</div>
 				</div>
+				{p.injury.gamesRemaining > 0 ? (
+					<span className="gm-chip gm-chip-amber flex-shrink-0">INJ</span>
+				) : null}
+				{ovr !== undefined ? (
+					<OvrBadge ovr={ovr} className="flex-shrink-0" />
+				) : null}
 			</div>
 		);
 	};
+
+	const renderGroup = (
+		title: string,
+		indexes: number[],
+		key: string | number,
+	) => (
+		<div className="gm-card p-3 d-flex flex-column gap-2" key={key}>
+			<div className="gm-display fs-5">{title}</div>
+			{indexes.map((i) =>
+				renderCard(
+					i,
+					slotLabels[i % ratingPositions.length],
+					ratingPositions[i % ratingPositions.length],
+				),
+			)}
+		</div>
+	);
 
 	return (
 		<div>
@@ -197,33 +222,35 @@ export const HockeyLineCards = ({
 					Click a player, then click another player to swap them.
 				</p>
 			) : null}
-			<div className="d-flex flex-column gap-2">
-				{range(numLines).map((line) => (
-					<div className="d-flex align-items-center" key={line}>
-						{showLineNumbers ? (
-							<div
-								className="fs-4 text-body-secondary me-2"
-								style={{ width: 20 }}
-							>
-								{line + 1}
-							</div>
-						) : null}
-						<div className="d-flex flex-wrap gap-2">
-							{displayOrder.map((slotIndex) =>
-								renderCard(
-									line * ratingPositions.length + slotIndex,
-									slotLabels[slotIndex],
-									ratingPositions[slotIndex],
-								),
-							)}
-						</div>
-					</div>
-				))}
+			<div
+				className="d-grid gap-3"
+				style={{
+					gridTemplateColumns:
+						"repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
+				}}
+			>
+				{range(numLines).map((line) =>
+					renderGroup(
+						showLineNumbers
+							? `${pos === "F" ? "Line" : "Pair"} ${line + 1}`
+							: "Goalies",
+						displayOrder.map(
+							(slotIndex) => line * ratingPositions.length + slotIndex,
+						),
+						line,
+					),
+				)}
 			</div>
 			{players.length > numStarters ? (
 				<>
-					<div className="mt-3 mb-2 fw-bold">Scratches</div>
-					<div className="d-flex flex-wrap gap-2">
+					<div className="mt-3 mb-2 gm-label">Scratches</div>
+					<div
+						className="d-grid gap-2"
+						style={{
+							gridTemplateColumns:
+								"repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
+						}}
+					>
 						{range(numStarters, players.length).map((i) => renderCard(i))}
 					</div>
 				</>

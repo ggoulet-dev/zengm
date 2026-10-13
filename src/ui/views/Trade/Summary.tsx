@@ -302,29 +302,64 @@ const Summary = ({
 	// Pass this if you want to show a diff compared to a prior version of this trade
 	prevTeams?: TradeTeams;
 }) => {
-	return (
-		<div className="row trade-items mb-3" ref={ref}>
-			{summary.teams.map((t, i) => {
-				const userOrOther = i === 0 ? "other" : ("user" as const);
+	const { salaryCap, salaryCapType } = useLocal(["salaryCap", "salaryCapType"]);
 
-				return (
-					<div
-						key={i}
-						className={clsx("col-md-12 col-6 d-flex flex-column", {
-							"mb-md-3": i === 0,
-						})}
-					>
-						<SummaryTeam
-							handleRemove={(type, id) => {
-								handleToggle(userOrOther, type, "include", id);
-							}}
-							summary={summary}
-							prevTeam={prevTeams?.[i === 0 ? 1 : 0]}
-							t={t}
-						/>
+	const userTeam = summary.teams[0];
+	const capSpaceAfter = salaryCap / 1000 - userTeam.payrollAfterTrade;
+
+	return (
+		<div className="gm-card p-3 mb-3">
+			<h2 className="gm-display fs-4 mb-3">Summary</h2>
+			<div className="row g-3 mb-3">
+				<div className="col-6">
+					<div className="gm-label">Salary out</div>
+					<div className="gm-display fs-4">
+						{helpers.formatCurrency(userTeam.total, "M")}
 					</div>
-				);
-			})}
+				</div>
+				<div className="col-6">
+					<div className="gm-label">Salary in</div>
+					<div className="gm-display fs-4">
+						{helpers.formatCurrency(summary.teams[1].total, "M")}
+					</div>
+				</div>
+				{salaryCapType !== "none" ? (
+					<div className="col-6">
+						<div className="gm-label">Cap space after</div>
+						<div
+							className="gm-display fs-4"
+							style={{
+								color: capSpaceAfter < 0 ? "var(--gm-amber)" : undefined,
+							}}
+						>
+							{helpers.formatCurrency(capSpaceAfter, "M")}
+						</div>
+					</div>
+				) : null}
+			</div>
+			<div className="row trade-items" ref={ref}>
+				{summary.teams.map((t, i) => {
+					const userOrOther = i === 0 ? "other" : ("user" as const);
+
+					return (
+						<div
+							key={i}
+							className={clsx("col-md-12 col-6 d-flex flex-column", {
+								"mb-md-3": i === 0,
+							})}
+						>
+							<SummaryTeam
+								handleRemove={(type, id) => {
+									handleToggle(userOrOther, type, "include", id);
+								}}
+								summary={summary}
+								prevTeam={prevTeams?.[i === 0 ? 1 : 0]}
+								t={t}
+							/>
+						</div>
+					);
+				})}
+			</div>
 		</div>
 	);
 };

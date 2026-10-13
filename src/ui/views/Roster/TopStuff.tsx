@@ -257,6 +257,60 @@ const TopStuff = ({
 					{t.seasonAttrs.region} {t.seasonAttrs.name}
 				</h3>
 			) : null}
+			{isCurrentSeason && payroll !== undefined && salaryCapType !== "none" ? (
+				<div className="gm-card p-3 mb-3">
+					<div className="d-flex justify-content-between align-items-baseline flex-wrap gap-2">
+						<span className="gm-label">Payroll</span>
+						<span className="gm-display fs-4">
+							{helpers.formatCurrency(payroll / 1000, "M")}
+							<span className="fs-6" style={{ color: "var(--gm-muted)" }}>
+								{" "}
+								/ {helpers.formatCurrency(salaryCap / 1000, "M")}
+							</span>
+						</span>
+					</div>
+					<div className="gm-meter d-flex mt-2">
+						<div
+							style={{
+								width: `${Math.min(100, Math.max(0, ((payroll - buriedCap) / salaryCap) * 100))}%`,
+								borderRadius: 0,
+							}}
+						/>
+						{farmSystem && buriedCap > 0 ? (
+							<div
+								style={{
+									width: `${Math.min(100, (buriedCap / salaryCap) * 100)}%`,
+									background: "var(--gm-blue-soft)",
+									borderRadius: 0,
+								}}
+							/>
+						) : null}
+					</div>
+					<div
+						className="d-flex flex-wrap gap-3 mt-2 small"
+						style={{ color: "var(--gm-muted)" }}
+					>
+						<span>
+							{farmSystem ? "Active contracts" : "Roster"}{" "}
+							{helpers.formatCurrency((payroll - buriedCap) / 1000, "M")}
+						</span>
+						{farmSystem && buriedCap > 0 ? (
+							<span>
+								Buried farm {helpers.formatCurrency(buriedCap / 1000, "M")}
+							</span>
+						) : null}
+						<span>
+							{payroll <= salaryCap ? "Space" : "Over cap"}{" "}
+							<b style={{ color: "var(--gm-text)" }}>
+								{helpers.formatCurrency(
+									Math.abs(salaryCap - payroll) / 1000,
+									"M",
+								)}
+							</b>
+						</span>
+					</div>
+				</div>
+			) : null}
 			<div
 				className="d-flex flex-wrap mb-3"
 				style={{

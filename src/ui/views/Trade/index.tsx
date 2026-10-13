@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import type { ReactNode } from "react";
 import { PHASE } from "../../../common/constants.ts";
 import useTitleBar from "../../hooks/useTitleBar.tsx";
 import { helpers } from "../../util/helpers.ts";
@@ -18,6 +19,49 @@ export type HandleToggle = (
 	includeOrExclude: "include" | "exclude",
 	id: number,
 ) => Promise<void>;
+
+const TeamHeader = ({
+	abbrev,
+	chip,
+	label,
+	name,
+	subtitle,
+}: {
+	abbrev?: string;
+	chip?: ReactNode;
+	label: string;
+	name: string;
+	subtitle?: ReactNode;
+}) => {
+	return (
+		<div className="d-flex align-items-center gap-2 mb-3">
+			<div
+				className="gm-display flex-shrink-0 d-grid"
+				style={{
+					width: 44,
+					height: 44,
+					borderRadius: "50%",
+					background: "var(--gm-ink)",
+					color: "#fff",
+					placeItems: "center",
+					fontSize: 15,
+				}}
+			>
+				{abbrev}
+			</div>
+			<div className="flex-grow-1" style={{ minWidth: 0 }}>
+				<div className="gm-label">{label}</div>
+				<div className="gm-display text-truncate" style={{ fontSize: 22 }}>
+					{name}
+				</div>
+				{subtitle ? (
+					<div className="small text-body-secondary">{subtitle}</div>
+				) : null}
+			</div>
+			{chip}
+		</div>
+	);
+};
 
 const Trade = (props: View<"trade">) => {
 	const [state, setState] = useState({
@@ -270,6 +314,7 @@ const Trade = (props: View<"trade">) => {
 		gameOver,
 		phase,
 		spectator,
+		teamInfoCache,
 		userTid,
 		userTids,
 	} = useLocal([
@@ -278,6 +323,7 @@ const Trade = (props: View<"trade">) => {
 		"gameOver",
 		"phase",
 		"spectator",
+		"teamInfoCache",
 		"userTid",
 		"userTids",
 	]);
@@ -292,6 +338,15 @@ const Trade = (props: View<"trade">) => {
 				// 60 for top navbar, 24 for spacing between asset list and trade controls
 				let newHeight =
 					window.innerHeight - 60 - 24 - summaryControls.current.clientHeight;
+
+				// Summary card header and stats above the list, plus its bottom padding and margin
+				const affix = summaryText.current.closest(".trade-affix");
+				if (affix) {
+					newHeight -=
+						summaryText.current.getBoundingClientRect().top -
+						affix.getBoundingClientRect().top +
+						32;
+				}
 
 				// Multi team menu
 				if (userTids.length > 1) {
@@ -339,99 +394,138 @@ const Trade = (props: View<"trade">) => {
 		: "Other team";
 	const teamNames = [otherTeamName, userTeamName] as [string, string];
 
+	const otherStatus = teamStatus?.status ?? strategy;
+	const otherStatusClass = /seller|rebuild/i.test(otherStatus)
+		? "gm-chip-amber"
+		: /buyer|contend/i.test(otherStatus)
+			? "gm-chip-blue"
+			: "gm-chip-muted";
+
 	return (
 		<>
-			<div className="row">
-				<div className="col-md-9">
-					<div className="d-flex mb-2 align-items-center">
-						<div className="btn-group">
-							<button
-								className="btn btn-light-bordered btn-xs"
-								disabled={otherTeamIndex <= 0}
-								onClick={() => {
-									handleChangeTeam(teams[otherTeamIndex - 1]!.tid);
-								}}
-								title="Previous"
-							>
-								<span className="glyphicon glyphicon-menu-left" />
-							</button>
-							<button
-								className="btn btn-light-bordered btn-xs"
-								disabled={otherTeamIndex >= teams.length - 1}
-								onClick={() => {
-									handleChangeTeam(teams[otherTeamIndex + 1]!.tid);
-								}}
-								title="Next"
-							>
-								<span className="glyphicon glyphicon-menu-right" />
-							</button>
-						</div>
-						<select
-							className="float-start form-select select-team mx-2 flex-shrink-1"
-							value={otherTid}
-							onChange={(event) => {
-								handleChangeTeam(Number.parseInt(event.currentTarget.value));
-							}}
-						>
-							{teams.map((t) => (
-								<option key={t.tid} value={t.tid}>
-									{t.region} {t.name}
-								</option>
-							))}
-						</select>
-						<div className="text-nowrap me-2">
-							{won}-{lost}
-							{otl > 0 ? <>-{otl}</> : null}
-							{tied > 0 ? <>-{tied}</> : null}, {teamStatus?.status ?? strategy}
-							{teamStatus && !challengeNoRatings ? (
-								<>
-									, needs:{" "}
-									{teamStatus.needs.length > 0
-										? teamStatus.needs.join(", ")
-										: "none"}
-								</>
-							) : null}
-						</div>
-						<SaveTrade
-							className="ms-auto"
-							tradeTeams={[
-								{
-									pids: userPids,
-									dpids: userDpids,
-									tid: userTid,
-								},
-								{
-									pids: otherPids,
-									dpids: otherDpids,
-									tid: otherTid,
-								},
-							]}
-						/>
-					</div>
-					<AssetList
-						challengeNoRatings={challengeNoRatings}
-						handleBulk={handleBulk}
-						handleToggle={handleChangeAsset}
-						numDraftRounds={numDraftRounds}
-						picks={otherPicks}
-						roster={otherRoster}
-						stats={stats}
-						userOrOther="other"
-					/>
-
-					<h2 className="mt-3">{userTeamName}</h2>
-					<AssetList
-						challengeNoRatings={challengeNoRatings}
-						handleBulk={handleBulk}
-						handleToggle={handleChangeAsset}
-						numDraftRounds={numDraftRounds}
-						picks={userPicks}
-						roster={userRoster}
-						stats={stats}
-						userOrOther="user"
-					/>
+			<div className="d-flex flex-wrap align-items-center gap-2 mb-3">
+				<div className="btn-group">
+					<button
+						className="btn btn-light-bordered btn-xs"
+						disabled={otherTeamIndex <= 0}
+						onClick={() => {
+							handleChangeTeam(teams[otherTeamIndex - 1]!.tid);
+						}}
+						title="Previous"
+					>
+						<span className="glyphicon glyphicon-menu-left" />
+					</button>
+					<button
+						className="btn btn-light-bordered btn-xs"
+						disabled={otherTeamIndex >= teams.length - 1}
+						onClick={() => {
+							handleChangeTeam(teams[otherTeamIndex + 1]!.tid);
+						}}
+						title="Next"
+					>
+						<span className="glyphicon glyphicon-menu-right" />
+					</button>
 				</div>
-				<div className="col-md-3">
+				<select
+					className="form-select select-team flex-shrink-1"
+					aria-label="Trading partner"
+					value={otherTid}
+					onChange={(event) => {
+						handleChangeTeam(Number.parseInt(event.currentTarget.value));
+					}}
+				>
+					{teams.map((t) => (
+						<option key={t.tid} value={t.tid}>
+							{t.region} {t.name}
+						</option>
+					))}
+				</select>
+				<SaveTrade
+					className="ms-auto"
+					tradeTeams={[
+						{
+							pids: userPids,
+							dpids: userDpids,
+							tid: userTid,
+						},
+						{
+							pids: otherPids,
+							dpids: otherDpids,
+							tid: otherTid,
+						},
+					]}
+				/>
+			</div>
+			<div className="row g-3">
+				<div className="col-md-6 col-xl-4">
+					<section className="gm-card p-3">
+						<TeamHeader
+							abbrev={teamInfoCache[userTid]?.abbrev}
+							label="You send"
+							name={userTeamName}
+						/>
+						<AssetList
+							challengeNoRatings={challengeNoRatings}
+							handleBulk={handleBulk}
+							handleToggle={handleChangeAsset}
+							numDraftRounds={numDraftRounds}
+							picks={userPicks}
+							roster={userRoster}
+							stats={stats}
+							userOrOther="user"
+						/>
+					</section>
+				</div>
+				<div className="col-md-6 col-xl-4">
+					<section className="gm-card p-3">
+						<TeamHeader
+							abbrev={teamInfoCache[otherTid]?.abbrev}
+							chip={
+								<span
+									className={clsx("gm-chip text-uppercase", otherStatusClass)}
+								>
+									{otherStatus}
+								</span>
+							}
+							label="You receive"
+							name={otherTeamName}
+							subtitle={
+								<>
+									{won}-{lost}
+									{otl > 0 ? <>-{otl}</> : null}
+									{tied > 0 ? <>-{tied}</> : null}
+								</>
+							}
+						/>
+						{teamStatus && !challengeNoRatings ? (
+							<div className="d-flex flex-wrap align-items-center gap-1 mb-3">
+								<span className="gm-label me-1">
+									What {otherTeam?.name ?? "they"} want
+								</span>
+								{teamStatus.needs.length > 0 ? (
+									teamStatus.needs.map((need) => (
+										<span key={need} className="gm-chip gm-chip-muted">
+											{need}
+										</span>
+									))
+								) : (
+									<span className="small text-body-secondary">No needs</span>
+								)}
+							</div>
+						) : null}
+						<AssetList
+							challengeNoRatings={challengeNoRatings}
+							handleBulk={handleBulk}
+							handleToggle={handleChangeAsset}
+							numDraftRounds={numDraftRounds}
+							picks={otherPicks}
+							roster={otherRoster}
+							stats={stats}
+							userOrOther="other"
+						/>
+					</section>
+				</div>
+				<div className="col-12 col-xl-4">
 					<div className="trade-affix">
 						<Summary
 							handleToggle={handleChangeAsset}
@@ -442,44 +536,60 @@ const Trade = (props: View<"trade">) => {
 
 						<div ref={summaryControls}>
 							{summary.warning ? (
-								<div className="alert alert-danger mb-0">
-									<strong>Warning!</strong> {summary.warning}
+								<div
+									className="d-flex align-items-start gap-2 p-3 rounded-3"
+									style={{ background: "var(--gm-amber-soft)" }}
+								>
+									<span className="gm-chip gm-chip-amber flex-shrink-0">
+										WARNING
+									</span>
+									<span className="small">{summary.warning}</span>
 								</div>
 							) : null}
 							{state.message ? (
 								<div
 									className={clsx(
-										"alert mb-0",
-										state.accepted ? "alert-success" : "alert-info",
+										"d-flex align-items-start gap-2 p-3 rounded-3",
 										{
 											"mt-2": summary.warning,
 										},
 									)}
+									style={{ background: "var(--gm-blue-wash)" }}
 								>
-									{state.message}
-									{state.prevTeams ? (
-										<div className="mt-1 text-end">
-											<button
-												className="btn btn-secondary btn-sm"
-												onClick={async () => {
-													if (state.prevTeams) {
-														await toWorker(
-															"main",
-															"updateTrade",
-															state.prevTeams,
-														);
-														setState((prevState) => ({
-															...prevState,
-															message: null,
-															prevTeams: undefined,
-														}));
-													}
-												}}
-											>
-												Undo
-											</button>
-										</div>
-									) : null}
+									<span
+										className={clsx(
+											"gm-chip flex-shrink-0",
+											state.accepted ? "gm-chip-blue" : "gm-chip-muted",
+										)}
+									>
+										{state.accepted ? "ACCEPTED" : "RESPONSE"}
+									</span>
+									<div className="small flex-grow-1">
+										{state.message}
+										{state.prevTeams ? (
+											<div className="mt-1 text-end">
+												<button
+													className="btn btn-secondary btn-sm"
+													onClick={async () => {
+														if (state.prevTeams) {
+															await toWorker(
+																"main",
+																"updateTrade",
+																state.prevTeams,
+															);
+															setState((prevState) => ({
+																...prevState,
+																message: null,
+																prevTeams: undefined,
+															}));
+														}
+													}}
+												>
+													Undo
+												</button>
+											</div>
+										) : null}
+									</div>
 								</div>
 							) : null}
 

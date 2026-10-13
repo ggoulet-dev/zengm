@@ -1,17 +1,10 @@
 import { FATIGUE_POS } from "../../../common/constants.football.ts";
 import { posRatings } from "../../../common/posRatings.ts";
 import { bySport } from "../../../common/sportFunctions.ts";
-import { ratingsGradientStyle } from "../../components/RatingsStatsPopover/ratingsGradientStyle.ts";
 import { RatingWithChange } from "../../components/RatingWithChange.tsx";
 import { type ReactNode } from "react";
 
-export const RatingsOverview = ({
-	ratings,
-	season,
-}: {
-	ratings: any[];
-	season?: number;
-}) => {
+export const getRatingsSeasons = (ratings: any[], season?: number) => {
 	let currentSeason;
 	if (season === undefined) {
 		// Use latest season
@@ -24,6 +17,25 @@ export const RatingsOverview = ({
 	const lastSeason =
 		ratings.findLast((row) => row.season === currentSeason.season - 1) ??
 		currentSeason;
+
+	return { currentSeason, lastSeason };
+};
+
+const barColor = (value: number) =>
+	value >= 80
+		? "var(--gm-blue-dark)"
+		: value >= 65
+			? "var(--gm-blue)"
+			: "var(--gm-blue-soft)";
+
+export const RatingsOverview = ({
+	ratings,
+	season,
+}: {
+	ratings: any[];
+	season?: number;
+}) => {
+	const { currentSeason, lastSeason } = getRatingsSeasons(ratings, season);
 
 	const columns = bySport<
 		Record<
@@ -486,79 +498,54 @@ export const RatingsOverview = ({
 		...posRatings(currentSeason.pos),
 	]);
 
+	const groups = columns.flatMap((column) => Object.entries(column));
+
 	return (
-		<div className="ratings-overview">
-			<div className="d-flex justify-content-between">
-				<h2 className="me-3">
-					Overall:{" "}
-					<RatingWithChange change={currentSeason.ovr - lastSeason.ovr}>
-						{currentSeason.ovr}
-					</RatingWithChange>
-				</h2>
-				<h2>
-					Potential:{" "}
-					<RatingWithChange change={currentSeason.pot - lastSeason.pot}>
-						{currentSeason.pot}
-					</RatingWithChange>
-				</h2>
-			</div>
-			<div className="d-flex justify-content-between">
-				{columns.map((column, i) => (
-					<div key={i} className={i === 0 ? undefined : "ms-2 ms-sm-5"}>
-						{Object.entries(column).map(([name, categories], j) => (
-							<div key={name} className={j === 0 ? undefined : "mt-2"}>
-								<div className="fw-bold">
-									{name}
+		<div
+			className="d-grid"
+			style={{
+				gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+				columnGap: 32,
+				rowGap: 18,
+			}}
+		>
+			{groups.map(([name, categories]) => (
+				<div key={name}>
+					<div className="gm-label mb-2">{name}</div>
+					{categories.map(({ label, rating }) => {
+						const current = currentSeason[rating];
+						const change = current - lastSeason[rating];
+						return (
+							<div
+								key={rating}
+								className="d-grid align-items-center"
+								style={{
+									gridTemplateColumns: "minmax(0, 1fr) 80px 64px",
+									columnGap: 10,
+									minHeight: 28,
+									opacity: toHighlight.has(rating) ? 1 : 0.55,
+								}}
+							>
+								<span className="text-truncate">{label}</span>
+								<div className="gm-meter">
 									<div
-										className="ratings-overview-title-underline"
 										style={{
-											height: 2,
-											width: "100%",
-											marginTop: -4,
+											width: `${Math.min(100, Math.max(0, current))}%`,
+											background: barColor(current),
 										}}
 									/>
 								</div>
-								<table>
-									<tbody>
-										{categories.map(({ label, rating }, j) => {
-											const highlightStyle = toHighlight.has(rating)
-												? ratingsGradientStyle(currentSeason[rating])
-												: undefined;
-											const current = currentSeason[rating];
-											const paddingTop = { paddingTop: 2 };
-											return (
-												<tr key={j}>
-													<td className="px-0 pb-0" style={paddingTop}>
-														<div className="flex-grow-1">
-															<div className="d-flex">
-																<span>{label}:&nbsp;</span>
-																<span className="ms-auto">{current}</span>
-															</div>
-															<div
-																style={{
-																	...highlightStyle,
-																	height: 2,
-																	width: `${current < 50 ? 100 - current : current}%`,
-																	marginTop: -4,
-																}}
-															/>
-														</div>
-													</td>
-													<td className="px-0 pb-0 ps-1" style={paddingTop}>
-														<RatingWithChange
-															change={current - lastSeason[rating]}
-														/>
-													</td>
-												</tr>
-											);
-										})}
-									</tbody>
-								</table>
+								<span className="gm-display text-end" style={{ fontSize: 17 }}>
+									{current}
+									<small className="ms-1" style={{ fontSize: 11 }}>
+										<RatingWithChange change={change} />
+									</small>
+								</span>
 							</div>
-						))}
-					</div>
-				))}
-			</div>
+						);
+					})}
+				</div>
+			))}
 		</div>
 	);
 };

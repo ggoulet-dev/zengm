@@ -41,8 +41,8 @@ export const ClauseBadge = ({ contract }: Pick<ContractPlayer, "contract">) => {
 	return (
 		<span
 			className={clsx(
-				"badge ms-1",
-				clauseActive ? "bg-danger" : "bg-secondary",
+				"gm-chip ms-1",
+				clauseActive ? "gm-chip-ink" : "gm-chip-muted",
 			)}
 			title={title}
 		>

@@ -57,6 +57,14 @@ const Buttons = ({
 					</label>
 				</div>
 			) : null}
+			<button
+				type="submit"
+				className="btn gm-btn-accent w-100 mb-2"
+				disabled={!enablePropose && !forceTrade}
+				onClick={handleClickPropose}
+			>
+				Propose trade
+			</button>
 			<div className="mb-2">
 				<ActionButton
 					type="submit"
@@ -69,14 +77,6 @@ const Buttons = ({
 				</ActionButton>
 			</div>
 			<div className="d-flex justify-content-center gap-2">
-				<button
-					type="submit"
-					className="btn btn-primary"
-					disabled={!enablePropose && !forceTrade}
-					onClick={handleClickPropose}
-				>
-					Propose trade
-				</button>
 				<SplitButton
 					variant="secondary"
 					onClick={onClick(defaultType)}

@@ -5,14 +5,15 @@ import { helpers } from "../../util/helpers.ts";
 import { toWorker } from "../../util/toWorker.ts";
 import type {
 	GameAttributesLeague,
+	MoodTrait,
 	Phase,
 	Player,
 	View,
 } from "../../../common/types.ts";
-import { PHASE, PLAYER } from "../../../common/constants.ts";
+import { MOOD_TRAITS, PHASE, PLAYER } from "../../../common/constants.ts";
 import clsx from "clsx";
 import { AwardsSummary } from "./AwardsSummary.tsx";
-import { RatingsOverview } from "./RatingsOverview.tsx";
+import { getRatingsSeasons, RatingsOverview } from "./RatingsOverview.tsx";
 import Note from "./Note.tsx";
 import { ButtonGroup, Dropdown, DropdownButton } from "react-bootstrap";
 import { CountryFlag } from "../../components/CountryFlag.tsx";
@@ -27,12 +28,77 @@ import { Weight } from "../../components/Weight.tsx";
 import { confirm } from "../../util/confirm.tsx";
 import { realtimeUpdate } from "../../util/realtimeUpdate.ts";
 import { getCols } from "../../../common/getCols.ts";
+import { range } from "../../../common/utils.ts";
 import { bySport, isSport } from "../../../common/sportFunctions.ts";
 import {
 	NegotiationModal,
 	useNegotiaionModal,
 } from "../../components/NegotiationModal.tsx";
 import { useLocal } from "../../util/local.ts";
+import { RatingWithChange } from "../../components/RatingWithChange.tsx";
+
+const BAND_LINK = { color: "#9DBCF0" };
+const BAND_CHIP = { background: "#1C2C42", color: "#C9D4E0" };
+const BAND_BUTTON = {
+	border: "1px solid #3A4C66",
+	background: "transparent",
+	color: "#fff",
+};
+
+const CLAUSE_TEXT = {
+	NTC: "No-trade clause. The player must consent to a trade, depending on the destination.",
+	MNTC: "Modified no-trade clause. Can't be traded to the teams on the player's list.",
+	NMC: "No-movement clause. The player must consent to a trade, can't be sent to the farm, and is protected in an expansion draft.",
+};
+
+const Ring = ({
+	change,
+	color,
+	label,
+	value,
+}: {
+	change: number;
+	color: string;
+	label: string;
+	value: number;
+}) => {
+	const pct = Math.min(100, Math.max(0, value));
+	return (
+		<div
+			className="flex-shrink-0 d-grid"
+			style={{
+				width: 108,
+				height: 108,
+				borderRadius: "50%",
+				background: `conic-gradient(${color} 0 ${pct}%, #23344C ${pct}% 100%)`,
+				placeItems: "center",
+			}}
+		>
+			<div
+				className="d-grid text-center"
+				style={{
+					width: 90,
+					height: 90,
+					borderRadius: "50%",
+					background: "#0e1a2b",
+					placeItems: "center",
+				}}
+			>
+				<div>
+					<div className="gm-display" style={{ fontSize: 38, lineHeight: 1 }}>
+						{value}
+					</div>
+					<div className="gm-label">{label}</div>
+					{change !== 0 ? (
+						<div style={{ fontSize: 11 }}>
+							<RatingWithChange change={change} />
+						</div>
+					) : null}
+				</div>
+			</div>
+		</div>
+	);
+};
 
 const Relatives = ({
 	gender,
@@ -58,7 +124,9 @@ const Relatives = ({
 				return (
 					<Fragment key={rel.pid}>
 						{helpers.getRelativeType(gender, rel.type)}:{" "}
-						<a href={helpers.leagueUrl(["player", rel.pid])}>{rel.name}</a>
+						<a style={BAND_LINK} href={helpers.leagueUrl(["player", rel.pid])}>
+							{rel.name}
+						</a>
 						<br />
 					</Fragment>
 				);
@@ -67,6 +135,7 @@ const Relatives = ({
 				<>
 					<button
 						className="btn btn-link p-0 m-0 border-0"
+						style={BAND_LINK}
 						onClick={() => {
 							setShowAll(true);
 						}}
@@ -76,10 +145,12 @@ const Relatives = ({
 					<br />
 				</>
 			) : null}
-			<a href={helpers.leagueUrl(["frivolities", "relatives", pid])}>
+			<a
+				style={BAND_LINK}
+				href={helpers.leagueUrl(["frivolities", "relatives", pid])}
+			>
 				(Family details)
 			</a>
-			<br />
 		</>
 	);
 };
@@ -169,7 +240,7 @@ const StatsSummary = ({
 
 	return (
 		<div className="player-stats-summary small-scrollbar">
-			<table className="table table-sm table-borderless border-top-0 table-nonfluid text-center mt-3 mb-0">
+			<table className="table table-sm table-borderless border-top-0 table-nonfluid text-center mb-0">
 				<thead>
 					<tr>
 						{cols.map((col, i) => {
@@ -177,7 +248,7 @@ const StatsSummary = ({
 								<th
 									key={i}
 									title={col.desc}
-									className={clsx({
+									className={clsx("gm-label", {
 										"table-separator-right": separatorAfter.includes(i),
 										"table-separator-left": separatorAfter.includes(i - 1),
 										"text-start": i === 0,
@@ -216,7 +287,7 @@ const StatsSummary = ({
 				) : null}
 
 				<tfoot>
-					<tr>
+					<tr className="fw-bold">
 						<th className="table-separator-right text-start">Career</th>
 						{stats.map((stat, i) => {
 							return (
@@ -273,7 +344,7 @@ const ComparePlayerButton = ({
 	}
 
 	return (
-		<a className="btn btn-light-bordered" href={normalCompareUrl}>
+		<a className="btn" style={BAND_BUTTON} href={normalCompareUrl}>
 			Compare player
 		</a>
 	);
@@ -332,13 +403,17 @@ const TopStuff = ({
 	let draftInfo: ReactNode = null;
 	if (player.draft.round > 0) {
 		draftInfo = (
-			<>
-				Draft:{" "}
-				<a href={helpers.leagueUrl(["draft_history", player.draft.year])}>
+			<span>
+				Drafted{" "}
+				<a
+					style={BAND_LINK}
+					href={helpers.leagueUrl(["draft_history", player.draft.year])}
+				>
 					{player.draft.year}
 				</a>{" "}
-				- Round {player.draft.round} (Pick {player.draft.pick}) by{" "}
+				· R{player.draft.round} #{player.draft.pick} by{" "}
 				<a
+					style={BAND_LINK}
 					href={helpers.leagueUrl([
 						"draft_team_history",
 						`${player.draft.abbrev}_${player.draft.tid}`,
@@ -346,41 +421,34 @@ const TopStuff = ({
 				>
 					{player.draft.abbrev}
 				</a>
-				<br />
-			</>
+			</span>
 		);
 	} else {
 		draftInfo = (
-			<>
-				Undrafted:{" "}
-				<a href={helpers.leagueUrl(["draft_history", player.draft.year])}>
+			<span>
+				Undrafted{" "}
+				<a
+					style={BAND_LINK}
+					href={helpers.leagueUrl(["draft_history", player.draft.year])}
+				>
 					{player.draft.year}
 				</a>
-				<br />
-			</>
+			</span>
 		);
 	}
 
-	let contractInfo: ReactNode = null;
-	if (season !== undefined || showContract) {
-		let amount;
-		let exp;
+	const showContractCard = season !== undefined || showContract;
+	let contractAmount: number | undefined;
+	let contractExp: number | undefined;
+	if (showContractCard) {
 		if (season === undefined || season === currentSeason) {
-			amount = player.contract.amount;
-			exp = player.contract.exp;
+			contractAmount = player.contract.amount;
+			contractExp = player.contract.exp;
 		} else {
-			amount = player.salaries.findLast((row) => row.season === season)?.amount;
+			contractAmount = player.salaries.findLast(
+				(row) => row.season === season,
+			)?.amount;
 		}
-
-		contractInfo = (
-			<>
-				{freeAgent ? "Asking for" : "Contract"}:{" "}
-				{amount !== undefined ? helpers.formatCurrency(amount, "M") : "???"}/yr
-				{exp !== undefined ? ` thru ${exp}` : null}
-				<ClauseBadge contract={player.contract} />
-				<br />
-			</>
-		);
 	}
 
 	let statusInfo: ReactNode = null;
@@ -417,23 +485,23 @@ const TopStuff = ({
 					pid={player.pid}
 					defaultWatch={player.watch}
 				/>
-				{player.tid === PLAYER.FREE_AGENT ||
-				player.tid === PLAYER.UNDRAFTED ||
-				player.tid >= PLAYER.FREE_AGENT ? (
-					<Mood
-						className="ms-2"
-						defaultType={
-							player.tid === PLAYER.FREE_AGENT ||
-							player.tid === PLAYER.UNDRAFTED
-								? "user"
-								: "current"
-						}
-						p={player}
-					/>
-				) : null}
 			</div>
 		);
 	}
+
+	const showMood =
+		!(retired && season === undefined) &&
+		(player.tid === PLAYER.FREE_AGENT ||
+			player.tid === PLAYER.UNDRAFTED ||
+			player.tid >= PLAYER.FREE_AGENT);
+	const moodDefaultType =
+		player.tid === PLAYER.FREE_AGENT || player.tid === PLAYER.UNDRAFTED
+			? "user"
+			: "current";
+	const moodInfo =
+		moodDefaultType === "current" && player.mood?.current
+			? player.mood.current
+			: player.mood?.user;
 
 	const height = <Height inches={player.hgt} />;
 
@@ -448,7 +516,7 @@ const TopStuff = ({
 		<>
 			{!spectator && (showTradeFor || showTradingBlock) ? (
 				<button
-					className="btn btn-light-bordered"
+					className="btn gm-btn-accent"
 					disabled={player.untradable}
 					onClick={() => {
 						if (showTradeFor) {
@@ -464,7 +532,7 @@ const TopStuff = ({
 			) : null}
 			{!spectator && freeAgent ? (
 				<button
-					className="btn btn-light-bordered"
+					className="btn gm-btn-accent"
 					disabled={!willingToSign}
 					onClick={async () => {
 						await negotiationModal.negotiate(player.pid);
@@ -487,19 +555,109 @@ const TopStuff = ({
 	);
 
 	const showRatingsOverview = (!retired || season !== undefined) && showRatings;
+	const ratingsSeasons = showRatingsOverview
+		? getRatingsSeasons(player.ratings, season)
+		: undefined;
 
-	// Without this, vertical scrollbar shows if there are no jerseys, due to some weirdness with the negative marginTop values in RatingsOverview
-	const PLACEHOLDER = <div style={{ height: 2 }}></div>;
+	const infoItems = [
+		<span key="size">
+			{height} · {weight}
+			{player.srID && !player.srID.startsWith("dp_") ? (
+				<>
+					{" "}
+					·{" "}
+					<a
+						style={BAND_LINK}
+						href={`https://www.basketball-reference.com/players/${player.srID[0]}/${player.srID}.html`}
+					>
+						BBRef
+					</a>
+				</>
+			) : null}
+		</span>,
+		player.ageAtDeath === null || season !== undefined ? (
+			<span key="age">Age {player.age}</span>
+		) : (
+			<span key="age">
+				Died {player.diedYear} ({player.ageAtDeath} years old)
+			</span>
+		),
+		<span key="born">
+			Born {player.born.year} ·{" "}
+			<a
+				style={BAND_LINK}
+				href={helpers.leagueUrl([
+					"frivolities",
+					"most",
+					"country",
+					window.encodeURIComponent(helpers.getCountry(player.born.loc)),
+				])}
+			>
+				{player.born.loc}
+				<CountryFlag className="ms-1" country={player.born.loc} />
+			</a>
+		</span>,
+		<span key="draft">{draftInfo}</span>,
+		isSport("hockey") && college === "None" ? null : (
+			<span key="college">
+				College{" "}
+				<a
+					style={BAND_LINK}
+					href={helpers.leagueUrl([
+						"frivolities",
+						"most",
+						"college",
+						window.encodeURIComponent(college),
+					])}
+				>
+					{college}
+				</a>
+			</span>
+		),
+		<span key="exp">
+			Experience{" "}
+			{player.experience === 0
+				? "none"
+				: `${player.experience} year${player.experience > 1 ? "s" : ""}`}
+		</span>,
+	];
+
+	const contractYears =
+		contractExp !== undefined
+			? Math.min(8, Math.max(1, contractExp - currentSeason + 1))
+			: 0;
+	const contractSegments = range(contractYears).map(
+		(i) => (contractExp as number) - contractYears + 1 + i,
+	);
 
 	return (
 		<div className="mb-3">
-			<div className="d-sm-flex align-items-start">
-				<div className="player-bio">
-					<div className="d-flex">
+			<section className="gm-card-dark position-relative overflow-hidden p-3 p-md-4 mb-3">
+				{player.jerseyNumber ? (
+					<div
+						className="gm-display position-absolute"
+						aria-hidden="true"
+						style={{
+							right: -10,
+							top: -40,
+							fontSize: 260,
+							lineHeight: 1,
+							color: "#13233a",
+							pointerEvents: "none",
+						}}
+					>
+						{player.jerseyNumber}
+					</div>
+				) : null}
+				<div className="position-relative d-flex flex-wrap align-items-center gap-4">
+					{player.imgURL || player.face ? (
 						<div
-							className="player-picture"
+							className="flex-shrink-0 overflow-hidden"
 							style={{
-								marginTop: player.imgURL ? 0 : -20,
+								width: 96,
+								height: 144,
+								borderRadius: 12,
+								background: "var(--gm-ice)",
 							}}
 						>
 							<PlayerPicture
@@ -509,247 +667,320 @@ const TopStuff = ({
 								jersey={teamJersey}
 							/>
 						</div>
-						<div>
-							<strong>
-								{bestPos},{" "}
-								{teamURL ? <a href={teamURL}>{teamName}</a> : teamName}
-								{player.farm ? (
-									<span
-										className="badge bg-secondary ms-1 align-text-bottom"
-										title="Assigned to the minor-league (farm) roster"
-									>
-										AHL
-									</span>
-								) : null}
-								{player.jerseyNumber ? (
-									<>
-										,{" "}
-										<a
-											href={helpers.leagueUrl([
-												"frivolities",
-												"most",
-												"jersey_number",
-												player.jerseyNumber,
-											])}
-										>
-											#{player.jerseyNumber}
-										</a>
-									</>
-								) : null}
-							</strong>
-							<br />
-							{height}, {weight}
-							{player.srID && !player.srID.startsWith("dp_") ? (
-								<>
-									{" "}
-									-{" "}
-									<a
-										href={`https://www.basketball-reference.com/players/${player.srID[0]}/${player.srID}.html`}
-									>
-										BBRef
-									</a>
-								</>
+					) : null}
+					<div
+						className="d-flex flex-column gap-2"
+						style={{ flex: "1 1 320px", minWidth: 0 }}
+					>
+						<div className="d-flex flex-wrap align-items-center gap-2">
+							<span className="gm-chip gm-chip-accent">{bestPos}</span>
+							{player.jerseyNumber ? (
+								<a
+									className="gm-chip text-decoration-none"
+									style={BAND_CHIP}
+									href={helpers.leagueUrl([
+										"frivolities",
+										"most",
+										"jersey_number",
+										player.jerseyNumber,
+									])}
+								>
+									#{player.jerseyNumber}
+								</a>
 							) : null}
-							<br />
-							Born: {player.born.year} -{" "}
-							<a
-								href={helpers.leagueUrl([
-									"frivolities",
-									"most",
-									"country",
-									window.encodeURIComponent(
-										helpers.getCountry(player.born.loc),
-									),
-								])}
-							>
-								{player.born.loc}
-								<CountryFlag className="ms-1" country={player.born.loc} />
-							</a>
-							<br />
-							{player.ageAtDeath === null || season !== undefined ? (
-								<>
-									Age: {player.age}
-									<br />
-								</>
-							) : (
-								<>
-									Died: {player.diedYear} ({player.ageAtDeath} years old)
-									<br />
-								</>
-							)}
-							<Relatives
-								gender={gender}
-								pid={player.pid}
-								relatives={player.relatives}
-							/>
-							{draftInfo}
-							{isSport("hockey") && college === "None" ? null : (
-								<>
-									College:{" "}
+							<span className="gm-chip" style={BAND_CHIP}>
+								{teamURL ? (
 									<a
-										href={helpers.leagueUrl([
-											"frivolities",
-											"most",
-											"college",
-											window.encodeURIComponent(college),
-										])}
+										className="text-decoration-none"
+										style={{ color: "inherit" }}
+										href={teamURL}
 									>
-										{college}
+										{teamName}
 									</a>
-									<br />
-								</>
-							)}
-							Experience:{" "}
-							{player.experience === 0
-								? "none"
-								: `${player.experience} year${
-										player.experience > 1 ? "s" : ""
-									}`}
-							<br />
-							{contractInfo}
-							{statusInfo}
+								) : (
+									teamName
+								)}
+							</span>
+							{player.farm ? (
+								<span
+									className="gm-chip"
+									style={BAND_CHIP}
+									title="Assigned to the minor-league (farm) roster"
+								>
+									AHL
+								</span>
+							) : null}
+							<span className="d-inline-flex">
+								<ClauseBadge contract={player.contract} />
+							</span>
 						</div>
-					</div>
-
-					<div className="btn-group mt-2">
-						<a
-							href={helpers.leagueUrl(["customize_player", player.pid])}
-							className={clsx(
-								"btn",
-								godMode ? "btn-outline-god-mode" : "btn-light-bordered",
-							)}
-						>
-							Edit
-						</a>
-						{godMode ? (
-							<button
-								className="btn btn-outline-god-mode"
-								onClick={async () => {
-									const proceed = await confirm(
-										`Are you sure you want to delete ${player.name}?`,
-										{
-											okText: "Delete player",
-										},
-									);
-									if (proceed) {
-										await toWorker("main", "removePlayers", [player.pid]);
-
-										realtimeUpdate([], helpers.leagueUrl([]));
-									}
-								}}
-							>
-								Delete
-							</button>
-						) : null}
-						{godMode ? (
-							<a
-								href={helpers.leagueUrl([
-									"customize_player",
-									player.pid,
-									"clone",
-								])}
-								className="btn btn-outline-god-mode"
-							>
-								Clone
-							</a>
-						) : null}
-						{godMode && injured ? (
-							<button
-								className="btn btn-outline-god-mode"
-								onClick={async () => {
-									await toWorker("main", "clearInjuries", [player.pid]);
-								}}
-							>
-								Heal injury
-							</button>
-						) : null}
-						{!godMode ? buttonsAvailableOutsideGodMode : null}
-					</div>
-					{godMode ? (
-						<div className="mt-2">
-							<div className="btn-group">{buttonsAvailableOutsideGodMode}</div>
-						</div>
-					) : null}
-					{player.careerStats.gp! > 0 ? (
-						<>
-							{statSummary.map(({ name, onlyShowIf, stats }) => (
-								<StatsSummary
-									key={name}
-									name={name}
-									onlyShowIf={onlyShowIf}
-									position={player.ratings.at(-1)!.pos}
-									phase={phase}
-									currentSeason={currentSeason}
-									season={season}
-									stats={stats}
-									p={player}
-								/>
-							))}
-						</>
-					) : null}
-				</div>
-
-				<div className="mt-3 mt-sm-0 text-nowrap overflow-auto small-scrollbar">
-					{showRatingsOverview ? (
-						<RatingsOverview ratings={player.ratings} season={season} />
-					) : null}
-					{jerseyNumberInfos.length > 0 ? (
-						<div
-							className={clsx("d-flex flex-wrap", {
-								"mt-2": showRatingsOverview || player.awards.length > 0,
-							})}
+						<h2
+							className="gm-display m-0"
 							style={{
-								gap: "0.5em",
+								fontSize: "clamp(40px, 9vw, 64px)",
+								lineHeight: 0.95,
 							}}
 						>
-							{jerseyNumberInfos.map((info, i) => {
-								let onClick;
-								let extraText;
-								const t = info.t;
-								if (t && (t.tid === userTid || godMode)) {
-									const isCurrentTeamAndNumber =
-										info.end >= currentSeason && t.tid === player.tid;
-
-									// Don't allow retiring current number, cause it behaves weirdly
-									if (!isCurrentTeamAndNumber) {
-										onClick = async () => {
-											if (info.retiredIndex >= 0) {
-												await toWorker("main", "retiredJerseyNumberDelete", {
-													tid: t.tid,
-													i: info.retiredIndex,
-												});
-											} else {
-												await toWorker("main", "retiredJerseyNumberUpsert", {
-													tid: t.tid,
-													info: {
-														number: info.number,
-														seasonRetired: currentSeason,
-														seasonTeamInfo: info.end,
-														pid: player.pid,
-														text: "",
-													},
-												});
-											}
-										};
-										extraText = `click to ${
-											info.retiredIndex >= 0 ? "unretire" : "retire"
-										} jersey`;
-									}
-								}
-								return (
-									<JerseyNumber
-										key={i}
-										onClick={onClick}
-										extraText={extraText}
-										retired={info.retiredIndex >= 0}
-										{...info}
-									/>
-								);
-							})}
+							{player.name}
+						</h2>
+						<div
+							className="d-flex flex-wrap small"
+							style={{ gap: "6px 18px", color: "#C9D4E0" }}
+						>
+							{infoItems}
 						</div>
-					) : (
-						PLACEHOLDER
-					)}
+						{player.relatives.length > 0 ? (
+							<div className="small" style={{ color: "#C9D4E0" }}>
+								<Relatives
+									gender={gender}
+									pid={player.pid}
+									relatives={player.relatives}
+								/>
+							</div>
+						) : null}
+						{statusInfo}
+						<div className="d-flex flex-wrap gap-2 mt-2">
+							<a
+								href={helpers.leagueUrl(["customize_player", player.pid])}
+								className={clsx("btn", godMode && "btn-outline-god-mode")}
+								style={godMode ? undefined : BAND_BUTTON}
+							>
+								Edit
+							</a>
+							{godMode ? (
+								<button
+									className="btn btn-outline-god-mode"
+									onClick={async () => {
+										const proceed = await confirm(
+											`Are you sure you want to delete ${player.name}?`,
+											{
+												okText: "Delete player",
+											},
+										);
+										if (proceed) {
+											await toWorker("main", "removePlayers", [player.pid]);
+
+											realtimeUpdate([], helpers.leagueUrl([]));
+										}
+									}}
+								>
+									Delete
+								</button>
+							) : null}
+							{godMode ? (
+								<a
+									href={helpers.leagueUrl([
+										"customize_player",
+										player.pid,
+										"clone",
+									])}
+									className="btn btn-outline-god-mode"
+								>
+									Clone
+								</a>
+							) : null}
+							{godMode && injured ? (
+								<button
+									className="btn btn-outline-god-mode"
+									onClick={async () => {
+										await toWorker("main", "clearInjuries", [player.pid]);
+									}}
+								>
+									Heal injury
+								</button>
+							) : null}
+							{buttonsAvailableOutsideGodMode}
+						</div>
+					</div>
+					{ratingsSeasons ? (
+						<div className="d-flex gap-3 flex-shrink-0">
+							<Ring
+								change={
+									ratingsSeasons.currentSeason.ovr -
+									ratingsSeasons.lastSeason.ovr
+								}
+								color="#5B8FE8"
+								label="Overall"
+								value={ratingsSeasons.currentSeason.ovr}
+							/>
+							<Ring
+								change={
+									ratingsSeasons.currentSeason.pot -
+									ratingsSeasons.lastSeason.pot
+								}
+								color="#9DBCF0"
+								label="Potential"
+								value={ratingsSeasons.currentSeason.pot}
+							/>
+						</div>
+					) : null}
+				</div>
+			</section>
+
+			{player.careerStats.gp! > 0 ? (
+				<section className="gm-card p-3 mb-3">
+					{statSummary.map(({ name, onlyShowIf, stats }) => (
+						<StatsSummary
+							key={name}
+							name={name}
+							onlyShowIf={onlyShowIf}
+							position={player.ratings.at(-1)!.pos}
+							phase={phase}
+							currentSeason={currentSeason}
+							season={season}
+							stats={stats}
+							p={player}
+						/>
+					))}
+				</section>
+			) : null}
+
+			<div className="row g-3 align-items-start">
+				{showRatingsOverview || jerseyNumberInfos.length > 0 ? (
+					<div className="col-lg-8">
+						<section className="gm-card p-3">
+							<h2 className="gm-display fs-4 mb-3">Ratings</h2>
+							{showRatingsOverview ? (
+								<RatingsOverview ratings={player.ratings} season={season} />
+							) : null}
+							{jerseyNumberInfos.length > 0 ? (
+								<div
+									className={clsx("d-flex flex-wrap", {
+										"mt-3": showRatingsOverview,
+									})}
+									style={{
+										gap: "0.5em",
+									}}
+								>
+									{jerseyNumberInfos.map((info, i) => {
+										let onClick;
+										let extraText;
+										const t = info.t;
+										if (t && (t.tid === userTid || godMode)) {
+											const isCurrentTeamAndNumber =
+												info.end >= currentSeason && t.tid === player.tid;
+
+											// Don't allow retiring current number, cause it behaves weirdly
+											if (!isCurrentTeamAndNumber) {
+												onClick = async () => {
+													if (info.retiredIndex >= 0) {
+														await toWorker(
+															"main",
+															"retiredJerseyNumberDelete",
+															{
+																tid: t.tid,
+																i: info.retiredIndex,
+															},
+														);
+													} else {
+														await toWorker(
+															"main",
+															"retiredJerseyNumberUpsert",
+															{
+																tid: t.tid,
+																info: {
+																	number: info.number,
+																	seasonRetired: currentSeason,
+																	seasonTeamInfo: info.end,
+																	pid: player.pid,
+																	text: "",
+																},
+															},
+														);
+													}
+												};
+												extraText = `click to ${
+													info.retiredIndex >= 0 ? "unretire" : "retire"
+												} jersey`;
+											}
+										}
+										return (
+											<JerseyNumber
+												key={i}
+												onClick={onClick}
+												extraText={extraText}
+												retired={info.retiredIndex >= 0}
+												{...info}
+											/>
+										);
+									})}
+								</div>
+							) : null}
+						</section>
+					</div>
+				) : null}
+				<div className="col-lg d-flex flex-column gap-3">
+					{showContractCard ? (
+						<section className="gm-card p-3">
+							<h2 className="gm-display fs-4 mb-2">
+								{freeAgent ? "Asking for" : "Contract"}
+							</h2>
+							<div className="d-flex align-items-baseline gap-2">
+								<span className="gm-display" style={{ fontSize: 40 }}>
+									{contractAmount !== undefined
+										? helpers.formatCurrency(contractAmount, "M")
+										: "???"}
+								</span>
+								<span className="text-body-secondary">
+									per year
+									{contractExp !== undefined
+										? ` · through ${contractExp}`
+										: null}
+								</span>
+							</div>
+							{contractSegments.length > 0 ? (
+								<>
+									<div
+										className="d-grid mt-2"
+										style={{
+											gridTemplateColumns: `repeat(${contractSegments.length}, minmax(0, 1fr))`,
+											gap: 4,
+										}}
+									>
+										{contractSegments.map((year) => (
+											<div
+												key={year}
+												style={{
+													height: 8,
+													borderRadius: 4,
+													background: "var(--gm-blue)",
+												}}
+											/>
+										))}
+									</div>
+									<div className="d-flex justify-content-between small text-body-secondary mt-1">
+										{contractSegments.map((year) => (
+											<span key={year}>{year}</span>
+										))}
+									</div>
+								</>
+							) : null}
+							{player.contract.clause !== undefined ? (
+								<div
+									className="small mt-3 pt-2"
+									style={{ borderTop: "1px solid var(--gm-line-soft)" }}
+								>
+									{CLAUSE_TEXT[player.contract.clause]}
+									{!(player.contract as { clauseActive?: boolean }).clauseActive
+										? " Activates at 27 or 7 accrued seasons."
+										: null}
+								</div>
+							) : null}
+						</section>
+					) : null}
+					{showMood && moodInfo ? (
+						<section className="gm-card p-3">
+							<h2 className="gm-display fs-4 mb-2">Mood</h2>
+							<div className="d-flex flex-wrap align-items-center gap-2">
+								<Mood defaultType={moodDefaultType} p={player} />
+								{moodInfo.traits.map((trait: MoodTrait) => (
+									<span key={trait} className="gm-chip gm-chip-blue-soft">
+										{MOOD_TRAITS[trait]}
+									</span>
+								))}
+							</div>
+						</section>
+					) : null}
 				</div>
 			</div>
 

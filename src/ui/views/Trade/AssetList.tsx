@@ -1,15 +1,15 @@
-import { DataTable } from "../../components/DataTable/index.tsx";
 import { helpers } from "../../util/helpers.ts";
 import { getCols } from "../../../common/getCols.ts";
 import type { View } from "../../../common/types.ts";
 import { Dropdown } from "react-bootstrap";
-import {
-	wrappedContractAmount,
-	wrappedContractExp,
-} from "../../components/contract.tsx";
-import { wrappedPlayerNameLabels } from "../../components/PlayerNameLabels.tsx";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import clsx from "clsx";
+import { ContractAmount, ContractExp } from "../../components/contract.tsx";
+import { PlayerNameLabels } from "../../components/PlayerNameLabels.tsx";
+import { OvrBadge } from "../../components/OvrBadge.tsx";
 import type { HandleToggle } from "./index.tsx";
-import { range } from "../../../common/utils.ts";
+import { orderBy, range } from "../../../common/utils.ts";
 import { SafeHtml } from "../../components/SafeHtml.tsx";
 
 type HandleBulk = (
@@ -26,127 +26,277 @@ type Stats = TradeProps["stats"];
 type Picks = TradeProps["userRoster"];
 type Roster = TradeProps["otherRoster"];
 
-const genPlayerRows = (
-	players: Roster,
-	handleToggle: HandleToggle,
-	userOrOther: UserOrOther,
-	stats: Stats,
-	challengeNoRatings: boolean,
-) => {
-	return players.map((p) => {
-		const nameCell = wrappedPlayerNameLabels({
-			pid: p.pid,
-			injury: p.injury,
-			jerseyNumber: p.jerseyNumber,
-			skills: p.ratings.skills,
-			defaultWatch: p.watch,
-			firstName: p.firstName,
-			firstNameShort: p.firstNameShort,
-			lastName: p.lastName,
-		});
+type SortKey = string;
 
-		return {
-			key: p.pid,
-			data: [
+const SORTS: Record<string, string> = {
+	ovr: "Ovr",
+	pot: "Pot",
+	age: "Age",
+	salary: "Salary",
+	exp: "Contract expiration",
+	name: "Name",
+};
+
+// Skip toggles for clicks on controls, the name block (stats popover), or React events bubbling from portals
+const shouldIgnoreClick = (currentTarget: HTMLElement, target: EventTarget) =>
+	!(target instanceof Element) ||
+	!currentTarget.contains(target) ||
+	!!target.closest("a, button, input, label, [data-no-toggle]");
+
+const AssetRow = ({
+	badge,
+	children,
+	disabled,
+	excludeChecked,
+	excludeDisabled,
+	excludeTitle,
+	included,
+	includeLabel,
+	onToggleExclude,
+	onToggleInclude,
+	right,
+	tone,
+	title,
+}: {
+	badge: ReactNode;
+	children: ReactNode;
+	disabled?: boolean;
+	excludeChecked: boolean;
+	excludeDisabled?: boolean;
+	excludeTitle: string;
+	included: boolean;
+	includeLabel: string;
+	onToggleExclude: () => void;
+	onToggleInclude: () => void;
+	right: ReactNode;
+	tone?: "warning" | "muted";
+	title?: string;
+}) => {
+	return (
+		<div
+			className={clsx("d-flex align-items-center gap-2 px-2 py-2 rounded-3", {
+				"opacity-50": tone === "muted",
+			})}
+			style={{
+				border: `1px solid ${
+					included
+						? "var(--gm-blue)"
+						: tone === "warning"
+							? "var(--gm-amber)"
+							: "var(--gm-line-soft)"
+				}`,
+				background: included
+					? "var(--gm-blue-wash)"
+					: tone === "warning"
+						? "var(--gm-amber-soft)"
+						: "transparent",
+				cursor: disabled ? "default" : "pointer",
+			}}
+			title={title}
+			onClick={(event) => {
+				if (
+					!disabled &&
+					!shouldIgnoreClick(event.currentTarget, event.target)
+				) {
+					onToggleInclude();
+				}
+			}}
+		>
+			<input
+				className="form-check-input m-0 flex-shrink-0"
+				type="checkbox"
+				aria-label={includeLabel}
+				checked={included}
+				disabled={disabled}
+				onChange={onToggleInclude}
+			/>
+			{badge}
+			<div className="flex-grow-1" style={{ minWidth: 0 }}>
+				{children}
+			</div>
+			<div className="text-end flex-shrink-0 fw-semibold">{right}</div>
+			<label
+				className="d-flex flex-column align-items-center flex-shrink-0 gm-label m-0"
+				style={{ fontSize: 9 }}
+				title={excludeTitle}
+			>
+				Excl.
 				<input
-					className="form-check-input"
+					className="form-check-input m-0"
 					type="checkbox"
-					title={p.untradableMsg}
-					checked={p.included}
-					disabled={p.untradable}
-					onChange={() => {
-						handleToggle(userOrOther, "player", "include", p.pid);
-					}}
-				/>,
-				<input
-					className="form-check-input"
-					type="checkbox"
-					title={p.untradableMsg ?? "Exclude this player from counter offers"}
-					checked={p.excluded || p.untradable}
-					disabled={p.untradable}
-					onChange={() => {
-						handleToggle(userOrOther, "player", "exclude", p.pid);
-					}}
-				/>,
-				{
-					...nameCell,
-					value: (
-						<>
-							{nameCell.value}
+					aria-label={excludeTitle}
+					checked={excludeChecked}
+					disabled={excludeDisabled}
+					onChange={onToggleExclude}
+				/>
+			</label>
+		</div>
+	);
+};
+
+const PlayerRows = ({
+	challengeNoRatings,
+	handleToggle,
+	roster,
+	search,
+	sortKey,
+	stats,
+	userOrOther,
+}: {
+	challengeNoRatings: boolean;
+	handleToggle: HandleToggle;
+	roster: Roster;
+	search: string;
+	sortKey: SortKey;
+	stats: Stats;
+	userOrOther: UserOrOther;
+}) => {
+	const statCols = getCols(stats.map((stat) => `stat:${stat}`));
+
+	const query = search.trim().toLowerCase();
+	const filtered = query
+		? roster.filter((p) =>
+				`${p.firstName} ${p.lastName}`.toLowerCase().includes(query),
+			)
+		: roster;
+
+	const sorted = [...filtered].sort((a, b) => {
+		if (sortKey.startsWith("stat:")) {
+			const stat = sortKey.slice(5);
+			return (b.stats[stat] ?? 0) - (a.stats[stat] ?? 0);
+		}
+
+		switch (sortKey) {
+			case "exp":
+				return a.contract.exp - b.contract.exp;
+			case "name":
+				return a.lastName.localeCompare(b.lastName);
+			case "age":
+				return a.age - b.age;
+			case "salary":
+				return b.contract.amount - a.contract.amount;
+			case "pot":
+				return b.ratings.pot - a.ratings.pot;
+			default:
+				return b.ratings.ovr - a.ratings.ovr;
+		}
+	});
+
+	return (
+		<>
+			{sorted.map((p) => {
+				const blocked = p.excluded || p.untradable;
+				return (
+					<AssetRow
+						key={p.pid}
+						badge={
+							challengeNoRatings ? null : (
+								<OvrBadge
+									ovr={p.ratings.ovr}
+									className="flex-shrink-0"
+									title="Overall"
+								/>
+							)
+						}
+						disabled={p.untradable}
+						excludeChecked={blocked}
+						excludeDisabled={p.untradable}
+						excludeTitle={
+							p.untradableMsg ?? "Exclude this player from counter offers"
+						}
+						included={p.included}
+						includeLabel={`Include ${p.firstName} ${p.lastName} in trade`}
+						onToggleExclude={() => {
+							handleToggle(userOrOther, "player", "exclude", p.pid);
+						}}
+						onToggleInclude={() => {
+							handleToggle(userOrOther, "player", "include", p.pid);
+						}}
+						right={<ContractAmount p={p} />}
+						title={p.untradableMsg}
+						tone={
+							blocked && !p.included
+								? "muted"
+								: p.clauseRefusal && !p.included
+									? "warning"
+									: undefined
+						}
+					>
+						<div className="text-truncate" data-no-toggle>
+							<PlayerNameLabels
+								pid={p.pid}
+								injury={p.injury}
+								jerseyNumber={p.jerseyNumber}
+								skills={p.ratings.skills}
+								defaultWatch={p.watch}
+								firstName={p.firstName}
+								firstNameShort={p.firstNameShort}
+								lastName={p.lastName}
+							/>
 							{p.clauseRefusal ? (
 								<span className="badge bg-danger ms-1" title={p.clauseRefusal}>
 									Refuses
 								</span>
 							) : null}
-						</>
-					),
-				},
-				p.ratings.pos,
-				p.age,
-				!challengeNoRatings ? p.ratings.ovr : null,
-				!challengeNoRatings ? p.ratings.pot : null,
-				wrappedContractAmount(p),
-				wrappedContractExp(p),
-				...stats.map((stat) => helpers.roundStat(p.stats[stat], stat)),
-			],
-			classNames: {
-				"table-danger": (p.excluded || p.untradable) && !p.included,
-				"table-warning": !!p.clauseRefusal && !p.excluded && !p.untradable,
-				"table-success": p.included && !p.clauseRefusal,
-			},
-		};
-	});
+						</div>
+						<div className="small text-body-secondary">
+							{p.ratings.pos} · {p.age}
+							{!challengeNoRatings ? <> · pot {p.ratings.pot}</> : null} · thru{" "}
+							<ContractExp p={p} />
+						</div>
+						{stats.length > 0 ? (
+							<div className="small text-body-secondary">
+								{stats.map((stat, i) => (
+									<span key={stat} className="me-2">
+										{statCols[i]!.title}{" "}
+										{helpers.roundStat(p.stats[stat], stat)}
+									</span>
+								))}
+							</div>
+						) : null}
+					</AssetRow>
+				);
+			})}
+		</>
+	);
 };
 
-const genPickRows = (
-	picks: Picks,
-	handleToggle: HandleToggle,
-	userOrOther: UserOrOther,
-) => {
-	return picks.map((pick) => {
-		return {
-			key: pick.dpid,
-			data: [
-				<input
-					className="form-check-input"
-					name="other-dpids"
-					type="checkbox"
-					checked={pick.included}
-					onChange={() => {
-						handleToggle(userOrOther, "pick", "include", pick.dpid);
-					}}
-				/>,
-				<input
-					className="form-check-input"
-					type="checkbox"
-					title="Exclude this pick from counter offers"
-					checked={pick.excluded}
-					onChange={() => {
+const PickRows = ({
+	handleToggle,
+	picks,
+	userOrOther,
+}: {
+	handleToggle: HandleToggle;
+	picks: Picks;
+	userOrOther: UserOrOther;
+}) => {
+	return (
+		<>
+			{orderBy(picks, ["season", "round", "pick"]).map((pick) => (
+				<AssetRow
+					key={pick.dpid}
+					badge={
+						<span className="gm-chip gm-chip-muted flex-shrink-0">PK</span>
+					}
+					excludeChecked={pick.excluded}
+					excludeTitle="Exclude this pick from counter offers"
+					included={pick.included}
+					includeLabel={`Include ${pick.desc} in trade`}
+					onToggleExclude={() => {
 						handleToggle(userOrOther, "pick", "exclude", pick.dpid);
 					}}
-				/>,
-				{
-					value: <SafeHtml dirty={pick.desc} />,
-					searchValue: pick.desc,
-					sortValue: pick.desc,
-				},
-			],
-			classNames: {
-				"table-danger": pick.excluded && !pick.included,
-				"table-success": pick.included,
-			},
-		};
-	});
+					onToggleInclude={() => {
+						handleToggle(userOrOther, "pick", "include", pick.dpid);
+					}}
+					right={null}
+					tone={pick.excluded && !pick.included ? "muted" : undefined}
+				>
+					<SafeHtml dirty={pick.desc} />
+				</AssetRow>
+			))}
+		</>
+	);
 };
-
-const pickCols = getCols(["", "X", "Draft Picks"], {
-	"": {
-		sortSequence: [],
-	},
-	"Draft Picks": {
-		width: "100%",
-	},
-});
 
 const AssetList = ({
 	challengeNoRatings,
@@ -167,47 +317,21 @@ const AssetList = ({
 	stats: Stats;
 	userOrOther: UserOrOther;
 }) => {
-	const playerCols = getCols(
-		[
-			"",
-			"X",
-			"Name",
-			"Pos",
-			"Age",
-			"Ovr",
-			"Pot",
-			"Contract",
-			"Exp",
-			...stats.map((stat) => `stat:${stat}`),
-		],
-		{
-			"": {
-				sortSequence: [],
-				noSearch: true,
-			},
-			Name: {
-				width: "100%",
-			},
-		},
+	const [sortKey, setSortKey] = useState<SortKey>(
+		challengeNoRatings ? "name" : "ovr",
 	);
 
-	const playerRows = genPlayerRows(
-		roster,
-		handleToggle,
-		userOrOther,
-		stats,
-		challengeNoRatings,
-	);
-	const pickRows = genPickRows(picks, handleToggle, userOrOther);
+	const [search, setSearch] = useState("");
+	const statCols = getCols(stats.map((stat) => `stat:${stat}`));
 
 	const userOrOtherKey = `${userOrOther[0]!.toUpperCase()}${userOrOther.slice(
 		1,
 	)}`;
 
 	return (
-		<div className="row">
-			<div className="col-xl-9">
-				<Dropdown className="d-inline-block mb-2">
+		<>
+			<div className="d-flex flex-wrap align-items-center gap-2 mb-2">
+				<Dropdown className="d-inline-block">
 					<Dropdown.Toggle
 						variant="secondary"
 						id={`trade-players-bulk-${userOrOtherKey}`}
@@ -232,17 +356,60 @@ const AssetList = ({
 						</Dropdown.Item>
 					</Dropdown.Menu>
 				</Dropdown>
-				<DataTable
-					className="datatable-negative-margin-top"
-					cols={playerCols}
-					defaultSort={[5, "desc"]}
-					defaultStickyCols={window.mobile ? 2 : 3}
-					name={`Trade:${userOrOtherKey}`}
-					rows={playerRows}
+				<input
+					type="search"
+					className="form-control form-control-sm w-auto flex-grow-1"
+					style={{ minWidth: 100, maxWidth: 160 }}
+					placeholder="Search"
+					aria-label="Search players"
+					value={search}
+					onChange={(event) => {
+						setSearch(event.currentTarget.value);
+					}}
+				/>
+				<select
+					className="form-select form-select-sm w-auto"
+					aria-label="Sort players"
+					value={sortKey}
+					onChange={(event) => {
+						setSortKey(event.currentTarget.value);
+					}}
+				>
+					{Object.entries(SORTS)
+						.filter(
+							([key]) =>
+								!challengeNoRatings || (key !== "ovr" && key !== "pot"),
+						)
+						.map(([key, label]) => (
+							<option key={key} value={key}>
+								Sort: {label}
+							</option>
+						))}
+					{stats.map((stat, i) => (
+						<option key={stat} value={`stat:${stat}`}>
+							Sort: {statCols[i]!.title}
+						</option>
+					))}
+				</select>
+			</div>
+			<div
+				className="d-flex flex-column gap-1 small-scrollbar"
+				style={{ maxHeight: 520, overflowY: "auto" }}
+			>
+				<PlayerRows
+					challengeNoRatings={challengeNoRatings}
+					handleToggle={handleToggle}
+					roster={roster}
+					search={search}
+					sortKey={sortKey}
+					stats={stats}
+					userOrOther={userOrOther}
 				/>
 			</div>
-			<div className="col-xl-3">
-				<Dropdown className="d-inline-block mb-2">
+
+			<div className="d-flex align-items-center gap-2 mt-3 mb-2">
+				<span className="gm-label">Draft picks</span>
+				<Dropdown className="d-inline-block ms-auto">
 					<Dropdown.Toggle
 						variant="secondary"
 						id={`trade-picks-bulk-${userOrOtherKey}`}
@@ -277,16 +444,18 @@ const AssetList = ({
 						</Dropdown.Item>
 					</Dropdown.Menu>
 				</Dropdown>
-				<DataTable
-					className="datatable-negative-margin-top"
-					cols={pickCols}
-					defaultSort={[1, "asc"]}
-					hideAllControls
-					name={`Trade:Picks:${userOrOtherKey}`}
-					rows={pickRows}
-				/>
 			</div>
-		</div>
+			<div className="d-flex flex-column gap-1">
+				<PickRows
+					handleToggle={handleToggle}
+					picks={picks}
+					userOrOther={userOrOther}
+				/>
+				{picks.length === 0 ? (
+					<div className="small text-body-secondary">None</div>
+				) : null}
+			</div>
+		</>
 	);
 };
 
