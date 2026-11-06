@@ -576,7 +576,7 @@ const getPicks = async ({
 	}
 };
 
-const EXPONENT = bySport({
+export const EXPONENT = bySport({
 	baseball: 3,
 	basketball: 7,
 	football: 3,
@@ -1027,6 +1027,88 @@ export class ValueChangeCalculator {
 		}
 
 		return valuesAdd - valuesRemove + dvFit;
+	}
+
+	// Value of each asset to tid on its own, on the same scale as evaluate (without the lineup fit and multi-pick adjustments, which depend on the whole package)
+	async assetValues({
+		tid,
+		tradingPartnerTid,
+		pidsAdd,
+		pidsRemove,
+		dpidsAdd,
+		dpidsRemove,
+	}: {
+		tid: number;
+		tradingPartnerTid: number | undefined;
+		pidsAdd: number[];
+		pidsRemove: number[];
+		dpidsAdd: number[];
+		dpidsRemove: number[];
+	}) {
+		this.cache = await this.ensureCache();
+
+		const t = await idb.cache.teams.get(tid);
+		if (!t) {
+			throw new Error("Invalid team");
+		}
+		const contentionPhase = this.cache.contentionPhases?.[tid];
+
+		const valueOf = async (key: "pid" | "dpid", id: number, isAdd: boolean) => {
+			const add: Asset[] = [];
+			const remove: Asset[] = [];
+			const idsAdd = isAdd ? [id] : [];
+			const idsRemove = isAdd ? [] : [id];
+			if (key === "pid") {
+				await getPlayers({
+					add,
+					remove,
+					roster: [],
+					pidsAdd: idsAdd,
+					pidsRemove: idsRemove,
+					tid,
+					tradingPartnerTid,
+					valueScale: this.cache!.valueScale,
+					fitOut: [],
+					fitIn: [],
+				});
+			} else {
+				await getPicks({
+					cache: this.cache!,
+					add,
+					remove,
+					pidsAdd: [],
+					pidsRemove: [],
+					dpidsAdd: idsAdd,
+					dpidsRemove: idsRemove,
+					tid,
+					tradingPartnerTid,
+				});
+			}
+			return sumValues(
+				isAdd ? add : remove,
+				t.strategy,
+				tid,
+				isAdd,
+				contentionPhase,
+			);
+		};
+
+		const pids: Record<number, number> = {};
+		const dpids: Record<number, number> = {};
+		for (const pid of pidsAdd) {
+			pids[pid] = await valueOf("pid", pid, true);
+		}
+		for (const pid of pidsRemove) {
+			pids[pid] = await valueOf("pid", pid, false);
+		}
+		for (const dpid of dpidsAdd) {
+			dpids[dpid] = await valueOf("dpid", dpid, true);
+		}
+		for (const dpid of dpidsRemove) {
+			dpids[dpid] = await valueOf("dpid", dpid, false);
+		}
+
+		return { pids, dpids };
 	}
 }
 

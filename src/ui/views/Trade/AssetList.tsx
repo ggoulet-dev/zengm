@@ -30,11 +30,60 @@ type SortKey = string;
 
 const SORTS: Record<string, string> = {
 	ovr: "Ovr",
+	value: "Trade value",
 	pot: "Pot",
 	age: "Age",
 	salary: "Salary",
 	exp: "Contract expiration",
 	name: "Name",
+};
+
+const TIER_CHIPS: Record<string, string> = {
+	Franchise: "gm-chip-ink",
+	Elite: "gm-chip-blue",
+	Top: "gm-chip-blue-soft",
+};
+
+// Hockey: what the AI team thinks the asset is worth, summed across both sides when it decides
+const TradeValue = ({
+	tradeValue,
+}: {
+	tradeValue:
+		| { value: number; tier: string | undefined; bar: number }
+		| undefined;
+}) => {
+	if (!tradeValue) {
+		return null;
+	}
+
+	const { value, tier, bar } = tradeValue;
+	return (
+		<div
+			className="d-flex align-items-center justify-content-end gap-1 small mt-1"
+			title={`Trade value ${value === 0 ? "<1" : value}: what the other team thinks this asset is worth`}
+		>
+			{tier ? (
+				<span
+					className={clsx("gm-chip", TIER_CHIPS[tier] ?? "gm-chip-muted")}
+					style={{ fontSize: 9 }}
+				>
+					{tier}
+				</span>
+			) : null}
+			<div
+				className="rounded-pill flex-shrink-0"
+				style={{ width: 48, height: 6, background: "var(--gm-line-soft)" }}
+			>
+				<div
+					className="rounded-pill h-100"
+					style={{
+						width: `${Math.round(100 * bar)}%`,
+						background: "var(--gm-blue)",
+					}}
+				/>
+			</div>
+		</div>
+	);
 };
 
 // Skip toggles for clicks on controls, the name block (stats popover), or React events bubbling from portals
@@ -177,6 +226,8 @@ const PlayerRows = ({
 				return b.contract.amount - a.contract.amount;
 			case "pot":
 				return b.ratings.pot - a.ratings.pot;
+			case "value":
+				return (b.tradeValue?.value ?? 0) - (a.tradeValue?.value ?? 0);
 			default:
 				return b.ratings.ovr - a.ratings.ovr;
 		}
@@ -212,7 +263,12 @@ const PlayerRows = ({
 						onToggleInclude={() => {
 							handleToggle(userOrOther, "player", "include", p.pid);
 						}}
-						right={<ContractAmount p={p} />}
+						right={
+							<>
+								<ContractAmount p={p} />
+								<TradeValue tradeValue={p.tradeValue} />
+							</>
+						}
 						title={p.untradableMsg}
 						tone={
 							blocked && !p.included
@@ -288,7 +344,7 @@ const PickRows = ({
 					onToggleInclude={() => {
 						handleToggle(userOrOther, "pick", "include", pick.dpid);
 					}}
-					right={null}
+					right={<TradeValue tradeValue={pick.tradeValue} />}
 					tone={pick.excluded && !pick.included ? "muted" : undefined}
 				>
 					<SafeHtml dirty={pick.desc} />
@@ -378,7 +434,8 @@ const AssetList = ({
 					{Object.entries(SORTS)
 						.filter(
 							([key]) =>
-								!challengeNoRatings || (key !== "ovr" && key !== "pot"),
+								(!challengeNoRatings || (key !== "ovr" && key !== "pot")) &&
+								(key !== "value" || roster.some((p) => p.tradeValue)),
 						)
 						.map(([key, label]) => (
 							<option key={key} value={key}>

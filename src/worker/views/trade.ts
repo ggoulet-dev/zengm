@@ -5,11 +5,40 @@ import { g, helpers } from "../util/index.ts";
 import type { TradeSummary, TradeTeams } from "../../common/types.ts";
 import addFirstNameShort from "../util/addFirstNameShort.ts";
 import { orderBy } from "../../common/utils.ts";
-import { ValueChangeCalculator } from "../core/team/ValueChangeCalculator.ts";
+import {
+	EXPONENT,
+	ValueChangeCalculator,
+} from "../core/team/ValueChangeCalculator.ts";
 import { clausesEnabled } from "../core/player/clause.hockey.ts";
 import { decideTradeConsent } from "../core/trade/clauseConsent.hockey.ts";
 import type { ConsentCache } from "../core/trade/clauseConsent.hockey.ts";
 import { getTeamsStatus } from "../core/team/teamStatus.hockey.ts";
+
+// Hockey: per-asset value bands, measured on the opening NHL rosters (#1 ~59, #5 ~35, #32 ~12, #100 ~5, #250 ~1.2, median ~0.6)
+const TRADE_VALUE_TIERS = [
+	{ min: 30, tier: "Franchise" },
+	{ min: 12, tier: "Elite" },
+	{ min: 5, tier: "Top" },
+	{ min: 1.2, tier: "Core" },
+	{ min: 0.4, tier: "Depth" },
+] as const;
+
+// The bar undoes the valuation exponent, otherwise everyone but a handful of stars would be an empty bar. Full at the #1 player of the opening NHL rosters
+const TRADE_VALUE_BAR_MAX = 59;
+
+const getTradeValue = (value: number | undefined) =>
+	value === undefined
+		? undefined
+		: {
+				value: Math.round(10 * value),
+				tier: TRADE_VALUE_TIERS.find((row) => value >= row.min)?.tier,
+				bar: helpers.bound(
+					(value > 1 ? value ** (1 / EXPONENT) : value) /
+						TRADE_VALUE_BAR_MAX ** (1 / EXPONENT),
+					0,
+					1,
+				),
+			};
 
 const getSummaryTeam = (summary: TradeSummary, i: 0 | 1) => {
 	return {
@@ -73,21 +102,6 @@ const validateTeams = async () => {
 		}
 	}
 
-	// This is just for debugging
-	void new ValueChangeCalculator()
-		.evaluate({
-			tid: teams[1].tid,
-			pidsAdd: teams[0].pids,
-			pidsRemove: teams[1].pids,
-			dpidsAdd: teams[0].dpids,
-			dpidsRemove: teams[1].dpids,
-			tradingPartnerTid: g.get("userTid"),
-			tradeFit: true,
-		})
-		.then((dv) => {
-			console.log(dv);
-		});
-
 	return trade.updatePlayers(teams);
 };
 
@@ -147,6 +161,7 @@ const updateTrade = async () => {
 				desc: await helpers.pickDesc(dp, "short"),
 				included: teams[0].dpids.includes(dp.dpid),
 				excluded: teams[0].dpidsExcluded.includes(dp.dpid),
+				tradeValue: undefined as ReturnType<typeof getTradeValue>,
 			};
 		}),
 	);
@@ -206,9 +221,28 @@ const updateTrade = async () => {
 				desc: await helpers.pickDesc(dp, "short"),
 				included: teams[1].dpids.includes(dp.dpid),
 				excluded: teams[1].dpidsExcluded.includes(dp.dpid),
+				tradeValue: undefined as ReturnType<typeof getTradeValue>,
 			};
 		}),
 	);
+
+	// Hockey: what each asset is worth to the AI team, on the scale it uses to accept or refuse
+	if (isSport("hockey")) {
+		const values = await new ValueChangeCalculator().assetValues({
+			tid: otherTid,
+			tradingPartnerTid: g.get("userTid"),
+			pidsAdd: userRoster.map((p) => p.pid),
+			pidsRemove: otherRoster.map((p) => p.pid),
+			dpidsAdd: userPicks2.map((dp) => dp.dpid),
+			dpidsRemove: otherPicks2.map((dp) => dp.dpid),
+		});
+		for (const p of [...userRoster, ...otherRoster]) {
+			p.tradeValue = getTradeValue(values.pids[p.pid]);
+		}
+		for (const dp of [...userPicks2, ...otherPicks2]) {
+			dp.tradeValue = getTradeValue(values.dpids[dp.dpid]);
+		}
+	}
 
 	// Hockey contract clauses: flag players who would refuse this trade, whether or not they're included yet
 	if (clausesEnabled()) {
