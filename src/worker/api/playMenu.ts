@@ -1,6 +1,6 @@
 import { PHASE } from "../../common/constants.ts";
 import type { Conditions, PlayoffSeries } from "../../common/types.ts";
-import { season, game, league, phase, freeAgents } from "../core/index.ts";
+import { season, game, phase, freeAgents } from "../core/index.ts";
 import { idb } from "../db/index.ts";
 import {
 	g,
@@ -12,7 +12,8 @@ import {
 	toUI,
 } from "../util/index.ts";
 import { runDraft } from "./actions.ts";
-import { bySport, isSport } from "../../common/sportFunctions.ts";
+import { bySport } from "../../common/sportFunctions.ts";
+import { cleanupAutoPlay, startAutoPlay } from "../core/league/autoPlay.ts";
 
 const getNumDaysThisRound = (playoffSeries: PlayoffSeries) => {
 	let numDaysThisRound = 0;
@@ -116,14 +117,14 @@ const playAmount = async (
 	const hockeyGameDays = (calendarDays: number) =>
 		Math.max(1, Math.round((g.get("numGames") * calendarDays) / 186));
 	const useHockeyGameDays =
-		isSport("hockey") && g.get("phase") !== PHASE.FREE_AGENCY;
+		__SPORT === "hockey" && g.get("phase") !== PHASE.FREE_AGENCY;
 
 	if (amount === "day") {
 		numDays = 1;
 	} else if (amount === "week") {
 		numDays = useHockeyGameDays
 			? hockeyGameDays(7)
-			: !isSport("football") || g.get("phase") === PHASE.FREE_AGENCY
+			: __SPORT !== "football" || g.get("phase") === PHASE.FREE_AGENCY
 				? 7
 				: 1;
 	} else if (amount === "month") {
@@ -149,8 +150,6 @@ const playAmount = async (
 			numDays = numDaysRemaining;
 		}
 
-		await updateStatus("Playing..."); // For quick UI updating, before game.play
-
 		await game.play(numDays, conditions);
 	} else if (g.get("phase") === PHASE.FREE_AGENCY) {
 		if (numDays > g.get("daysLeft")) {
@@ -173,7 +172,7 @@ const playStop = async () => {
 
 	if (g.get("phase") !== PHASE.FREE_AGENCY) {
 		// This is needed because we can't be sure if core.game.play will be called again
-		await updateStatus("Idle");
+		await updateStatus();
 	}
 
 	await lock.set("gameSim", false);
@@ -195,28 +194,24 @@ const playMenu = {
 	},
 	untilAllStarGame: async (param: unknown, conditions: Conditions) => {
 		if (g.get("phase") < PHASE.PLAYOFFS) {
-			await updateStatus("Playing...");
 			const numDays = await season.getDaysLeftSchedule("allStarGame");
 			game.play(numDays, conditions);
 		}
 	},
 	untilTradeDeadline: async (param: unknown, conditions: Conditions) => {
 		if (g.get("phase") < PHASE.PLAYOFFS) {
-			await updateStatus("Playing...");
 			const numDays = await season.getDaysLeftSchedule("tradeDeadline");
 			game.play(numDays, conditions);
 		}
 	},
 	untilPlayoffs: async (param: unknown, conditions: Conditions) => {
 		if (g.get("phase") < PHASE.PLAYOFFS) {
-			await updateStatus("Playing...");
 			const numDays = await season.getDaysLeftSchedule();
 			game.play(numDays, conditions);
 		}
 	},
 	untilEndOfRound: async (param: unknown, conditions: Conditions) => {
 		if (g.get("phase") === PHASE.PLAYOFFS) {
-			await updateStatus("Playing...");
 			const playoffSeries = await idb.cache.playoffSeries.get(g.get("season"));
 			if (!playoffSeries) {
 				throw new Error("playoffSeries not found");
@@ -227,8 +222,6 @@ const playMenu = {
 	},
 	untilEndOfPlayIn: async (param: unknown, conditions: Conditions) => {
 		if (g.get("phase") === PHASE.PLAYOFFS) {
-			await updateStatus("Playing...");
-
 			const numDays = await getNumDaysPlayIn();
 
 			// local.playingUntilEndOfPlayIn is not needed because we always know how many games to play
@@ -237,8 +230,6 @@ const playMenu = {
 	},
 	throughPlayoffs: async (param: unknown, conditions: Conditions) => {
 		if (g.get("phase") === PHASE.PLAYOFFS) {
-			await updateStatus("Playing..."); // For quick UI updating, before await
-
 			const numDays = await getNumDaysPlayoffs();
 			game.play(numDays, conditions);
 		}
@@ -321,16 +312,11 @@ const playMenu = {
 			g.get("phase") < PHASE.DRAFT_LOTTERY
 				? g.get("season")
 				: g.get("season") + 1;
-		local.autoPlayUntil = {
-			season,
-			phase: PHASE.DRAFT_LOTTERY,
-			start: Date.now(),
-		};
+		void startAutoPlay(season, PHASE.DRAFT_LOTTERY, conditions);
 		await updatePlayMenu();
-		league.autoPlay(conditions);
 	},
 	stopAuto: async () => {
-		local.autoPlayUntil = undefined;
+		cleanupAutoPlay();
 		updatePlayMenu();
 		await playStop();
 	},

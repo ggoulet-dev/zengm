@@ -83,8 +83,13 @@ describe("skaters", () => {
 	});
 
 	test("injuries scale the participation thresholds", () => {
-		// 20 games while missing half the season is a real role...
-		const excused = makeP({ age: 21, nhlGp: 20, min: 300, injuredGames: 42 });
+		// 20 games while missing most of the season (40 games available) is a real role...
+		const excused = makeP({
+			age: 21,
+			nhlGp: 20,
+			min: 300,
+			injuredGames: g.get("numGames") - 40,
+		});
 		assert.strictEqual(getUsageDevModifier(excused), 1);
 
 		// ...the same 20 games over a full healthy season is rot (see above)

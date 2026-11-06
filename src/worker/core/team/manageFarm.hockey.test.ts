@@ -53,7 +53,7 @@ const makeActives = (tid: number, value = 60) => [
 	...Array.from({ length: 2 }, () => makePlayer(tid, "G", value)),
 ];
 
-const getRoster = async (tid: number) =>
+const getRoster = (tid: number) =>
 	idb.cache.players.indexGetAll("playersByTid", tid);
 
 const split = async (tid: number) => {

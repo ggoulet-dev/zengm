@@ -108,7 +108,7 @@ export const generateContractOptions = async (
 			clause,
 			dryRun: true,
 		});
-		if (disabledReason !== undefined) {
+		if (typeof disabledReason === "string") {
 			row.disabledReason = disabledReason;
 		}
 

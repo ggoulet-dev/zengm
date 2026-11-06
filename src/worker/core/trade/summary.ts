@@ -1,4 +1,4 @@
-import { team } from "../index.ts";
+import { player, team } from "../index.ts";
 import { idb } from "../../db/index.ts";
 import { g, helpers } from "../../util/index.ts";
 import type {
@@ -26,7 +26,7 @@ const MIN_PLAYERS_BY_POS = bySport<Record<string, number> | undefined>({
 });
 
 const getTeamOvr = async (playersRaw: Player[]) => {
-	const players = await idb.getCopies.playersPlus(playersRaw, {
+	const players = await player.formatAll(playersRaw, {
 		attrs: ["injury", "pid", "value"],
 		fuzz: true,
 		ratings: ["ovr", "pos", "ovrs"],
@@ -89,7 +89,7 @@ const summary = async (
 			tids[i],
 		);
 		rostersBefore[i] = playersBefore;
-		let players = orderBy(
+		const playersOrdered = orderBy(
 			playersBefore.filter(
 				(p) => pids[i].includes(p.pid) && !isUntradable(p).untradable,
 			),
@@ -97,9 +97,11 @@ const summary = async (
 			"desc",
 		);
 		capHitTotals[i] =
-			players.reduce((memo, p) => memo + capHit(p.contract.amount, p.farm), 0) /
-			1000;
-		players = await idb.getCopies.playersPlus(players, {
+			playersOrdered.reduce(
+				(memo, p) => memo + capHit(p.contract.amount, p.farm),
+				0,
+			) / 1000;
+		const players = await player.formatAll(playersOrdered, {
 			attrs: ["pid", "name", "contract", "draft"],
 			season: g.get("season"),
 			tid: tids[i],

@@ -1,4 +1,5 @@
 import useTitleBar from "../hooks/useTitleBar.tsx";
+import { dropdownOptions } from "../hooks/useDropdownOptions.tsx";
 import type { View } from "../../common/types.ts";
 import TopStuff from "./Player/TopStuff.tsx";
 import { helpers } from "../util/helpers.ts";
@@ -6,7 +7,6 @@ import { getCols } from "../../common/getCols.ts";
 import { DataTable } from "../components/DataTable/index.tsx";
 import { NoGamesMessage } from "./GameLog.tsx";
 import type { DataTableRow } from "../components/DataTable/index.tsx";
-import { isSport } from "../../common/sportFunctions.ts";
 import clsx from "clsx";
 import { InjuryIcon } from "../components/InjuryIcon.tsx";
 import { useLocal } from "../util/local.ts";
@@ -170,24 +170,27 @@ const PlayerGameLog = ({
 	useTitleBar({
 		title: player.name,
 		customMenu,
-		dropdownView: "player_game_log",
-		dropdownFields: {
-			playerProfile: "gameLog",
-			seasons: season,
-		},
-		dropdownCustomOptions: {
-			seasons: seasonsWithStats.map((season) => ({
-				key: season,
-				value: String(season),
-			})),
-		},
-		dropdownCustomURL: (fields) => {
-			const parts =
-				fields.playerProfile === "gameLog"
-					? ["player_game_log", player.pid, fields.seasons]
-					: ["player", player.pid];
-
-			return helpers.leagueUrl(parts);
+		dropdown: {
+			fields: [
+				{
+					key: "profile",
+					options: dropdownOptions.playerProfile,
+					value: "gameLog",
+				},
+				{
+					key: "season",
+					options: seasonsWithStats.map((season) => ({
+						key: season,
+						label: String(season),
+					})),
+					value: season,
+					buttons: "reverse",
+				},
+			],
+			urlOverride: ({ profile, season }) =>
+				profile === "gameLog"
+					? ["player_game_log", player.pid, season]
+					: ["player", player.pid],
 		},
 	});
 
@@ -205,7 +208,7 @@ const PlayerGameLog = ({
 		"Result",
 		"Record",
 		"",
-		...(isSport("baseball") && showDecisionColumn ? ["Decision"] : []),
+		...(__SPORT === "baseball" && showDecisionColumn ? ["Decision"] : []),
 		...stats.map((stat) => `stat:${stat}`),
 	]);
 
@@ -270,7 +273,7 @@ const PlayerGameLog = ({
 					searchValue: game.injury.gamesRemaining,
 					classNames: "text-center",
 				},
-				...(isSport("baseball") && showDecisionColumn
+				...(__SPORT === "baseball" && showDecisionColumn
 					? [wrappedBaseballDecision(game.stats as any, allStarGame)]
 					: []),
 				...stats.map((stat) =>

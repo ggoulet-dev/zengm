@@ -12,6 +12,8 @@ const SEASON = 2025;
 
 beforeAll(async () => {
 	resetG();
+	// The compensation tiers and the hard cap check below assume this cap
+	g.setWithoutSavingToDB("salaryCap", 80000);
 	g.setWithoutSavingToDB("season", SEASON);
 	g.setWithoutSavingToDB("phase", PHASE.FREE_AGENCY);
 	g.setWithoutSavingToDB("userTid", 5);

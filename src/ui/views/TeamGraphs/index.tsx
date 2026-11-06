@@ -2,6 +2,7 @@ import type { View } from "../../../common/types.ts";
 import useTitleBar from "../../hooks/useTitleBar.tsx";
 import { StatGraph, type TooltipData } from "../PlayerGraphs/ScatterPlot.tsx";
 import useDropdownOptions, {
+	dropdownOptions,
 	type DropdownOption,
 } from "../../hooks/useDropdownOptions.tsx";
 import { realtimeUpdate } from "../../util/realtimeUpdate.ts";
@@ -11,7 +12,7 @@ import { getCols } from "../../../common/getCols.ts";
 import { groupByUnique } from "../../../common/utils.ts";
 import type { Col } from "../../components/DataTable/index.tsx";
 import clsx from "clsx";
-import { bySport, isSport } from "../../../common/sportFunctions.ts";
+import { bySport } from "../../../common/sportFunctions.ts";
 
 const suffixes = {
 	Home: "Home",
@@ -142,7 +143,7 @@ const getStatFromTeam = (t: any, stat: string, statType: string) => {
 		}
 	}
 
-	if (statType == "standings" || statType === "finances") {
+	if (statType === "standings" || statType === "finances") {
 		return t.seasonAttrs[stat] ?? 0;
 	}
 
@@ -219,7 +220,7 @@ const GraphCreation = <Team extends ViewProps["teamsX"][number]>({
 }) => {
 	const teamsYByTid = groupByUnique<any>(teams[1], "tid");
 
-	const data: TooltipData[] = [];
+	const data: TooltipData<Team>[] = [];
 	for (const t of teams[0]) {
 		const t2 = teamsYByTid[t.tid];
 		if (!t2) {
@@ -285,7 +286,7 @@ type AxisState = {
 const OptionDropdown = ({ value }: { value: DropdownOption }) => {
 	return (
 		<option value={value.key}>
-			{Array.isArray(value.value) ? value.value.at(-1)!.text : value.value}
+			{Array.isArray(value.label) ? value.label.at(-1)!.text : value.label}
 		</option>
 	);
 };
@@ -303,7 +304,7 @@ type UpdateUrlParam = {
 };
 
 const actuallyAddSuffix = (text: string) => {
-	if (isSport("basketball") && text.includes("Feats")) {
+	if (__SPORT === "basketball" && text.includes("Feats")) {
 		return text;
 	}
 
@@ -311,13 +312,13 @@ const actuallyAddSuffix = (text: string) => {
 };
 
 const addStatsSuffix = (option: DropdownOption) => {
-	const value = option.value;
+	const label = option.label;
 
-	let newValue: typeof value;
-	if (typeof value === "string") {
-		newValue = actuallyAddSuffix(value);
+	let newLabel: typeof label;
+	if (typeof label === "string") {
+		newLabel = actuallyAddSuffix(label);
 	} else {
-		newValue = value.map((row) => {
+		newLabel = label.map((row) => {
 			return {
 				...row,
 				text: actuallyAddSuffix(row.text),
@@ -327,7 +328,7 @@ const addStatsSuffix = (option: DropdownOption) => {
 
 	return {
 		...option,
-		value: newValue,
+		label: newLabel,
 	};
 };
 
@@ -357,15 +358,15 @@ const PickStat = ({
 		row.stat = stats[i]!;
 	}
 
-	const dropdownSeasons = useDropdownOptions("seasons");
+	const dropdownSeasons = useDropdownOptions({ type: "seasons" });
 	const statTypes = [
 		// Keep in sync with statTypes in TeamGraphs.ts
-		...useDropdownOptions("teamOpponentAdvanced").map(addStatsSuffix),
-		{ key: "standings", value: "Standings" },
-		{ key: "powerRankings", value: "Power Rankings" },
-		{ key: "finances", value: "Finances" },
+		...dropdownOptions.teamOpponentAdvanced.map(addStatsSuffix),
+		{ key: "standings", label: "Standings" },
+		{ key: "powerRankings", label: "Power Rankings" },
+		{ key: "finances", label: "Finances" },
 	];
-	const playoffs = useDropdownOptions("playoffs");
+	const playoffs = dropdownOptions.playoffs;
 
 	const xyCapital = label === "x" ? "X" : "Y";
 
@@ -458,7 +459,7 @@ const PickStat = ({
 						if (
 							state.statType === "standings" ||
 							state.statType === "finances" ||
-							(!isSport("basketball") && state.statType === "powerRankings")
+							(__SPORT !== "basketball" && state.statType === "powerRankings")
 						) {
 							// No playoff version of these stats
 							return false;
@@ -509,7 +510,6 @@ const TeamGraphs = ({
 }: ViewProps) => {
 	useTitleBar({
 		title: "Team Graphs",
-		dropdownView: "team_graphs",
 	});
 
 	const updateUrl = async (toUpdate: UpdateUrlParam) => {

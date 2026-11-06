@@ -8,7 +8,7 @@ import { getTeamOvrDiffs } from "../draft/runPicks.ts";
 import { canSendDown, farmEnabled, isOnFarm } from "../team/farm.hockey.ts";
 import { FARM_PROMOTE_MARGIN } from "../../../common/constants.hockey.ts";
 import { last, orderBy } from "../../../common/utils.ts";
-import { bySport, isSport } from "../../../common/sportFunctions.ts";
+import { bySport } from "../../../common/sportFunctions.ts";
 
 // In some sports, extra check for certain important rare positions in case the only one was traded away. These should only be positions with weird unique skills, where you can't replace them easily with another position. Value is the number of players that should be at each position.
 export const KEY_POSITIONS_NEEDED = bySport<Record<string, number> | undefined>(
@@ -89,9 +89,10 @@ const getBest = <T extends PlayerWithoutKey>(
 	if (DRAFT_BY_TEAM_OVR) {
 		// playersAvailable is sorted by value. So if we hit a player at a minimum contract at a position, no player with lower value needs to be considered
 		// Hockey prunes by current ability instead: by value, a min-contract teenage prospect would hide every stronger veteran at his position
-		const playersToPrune = isSport("hockey")
-			? orderBy(playersAvailable, "valueNoPot", "desc")
-			: playersAvailable;
+		const playersToPrune =
+			__SPORT === "hockey"
+				? orderBy(playersAvailable, "valueNoPot", "desc")
+				: playersAvailable;
 		const seenMinContractAtPos = new Set();
 		const playersAvailableFiltered = playersToPrune.filter((p) => {
 			const pos = last(p.ratings).pos;
@@ -185,13 +186,14 @@ const getBest = <T extends PlayerWithoutKey>(
 		const shouldAddPlayerNormal =
 			salaryCapCheck &&
 			p.contract.amount > minContract &&
-			(!isSport("hockey") || activeRoster.length < aiRosterTarget + 3);
-		const shouldAddPlayerMinContract = isSport("hockey")
-			? p.contract.amount <= minContract &&
-				activeRoster.length < aiRosterTarget &&
-				!positionFull
-			: p.contract.amount <= minContract &&
-				activeRoster.length < maxRosterSize - 2;
+			(__SPORT !== "hockey" || activeRoster.length < aiRosterTarget + 3);
+		const shouldAddPlayerMinContract =
+			__SPORT === "hockey"
+				? p.contract.amount <= minContract &&
+					activeRoster.length < aiRosterTarget &&
+					!positionFull
+				: p.contract.amount <= minContract &&
+					activeRoster.length < maxRosterSize - 2;
 
 		const shouldAddPlayerUpgrade =
 			salaryCapCheck &&

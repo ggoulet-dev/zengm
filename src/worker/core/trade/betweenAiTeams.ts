@@ -7,7 +7,7 @@ import type { ConsentCache } from "./clauseConsent.hockey.ts";
 import processTrade from "./processTrade.ts";
 import summary from "./summary.ts";
 import type { TradeTeams } from "../../../common/types.ts";
-import { bySport, isSport } from "../../../common/sportFunctions.ts";
+import { bySport } from "../../../common/sportFunctions.ts";
 import { choice } from "../../../common/random.ts";
 import { ValueChangeCalculator } from "../team/ValueChangeCalculator.ts";
 import type { ContentionPhase } from "../team/contentionPhase.ts";
@@ -86,9 +86,10 @@ const attempt = async (
 	}
 
 	// NHL-style lifecycle bias (hockey only, phase is undefined elsewhere): sellers shop their veterans to buyers, buyers dangle futures at sellers
-	const phase = isSport("hockey")
-		? await valueChangeCalculator.getContentionPhase(tid)
-		: undefined;
+	const phase =
+		__SPORT === "hockey"
+			? await valueChangeCalculator.getContentionPhase(tid)
+			: undefined;
 	const isSeller = phase === "teardown" || phase === "accumulation";
 	const isBuyer = phase === "push" || phase === "winNow";
 
@@ -251,9 +252,7 @@ const attempt = async (
 	}
 
 	const finalTids: [number, number] = [teams[0].tid, teams[1].tid];
-	const finalPids: [number[], number[]] = [teams[0].pids, teams[1].pids];
-	const finalDpids: [number[], number[]] = [teams[0].dpids, teams[1].dpids];
-	await processTrade(finalTids, finalPids, finalDpids);
+	await processTrade(teams, undefined);
 
 	return finalTids;
 };
@@ -268,7 +267,7 @@ const betweenAiTeams = async () => {
 	// If aiTradesFactor is not an integer, use the fractional part as a probability. Like for 3.5, 50% of the times it will be 3, and 50% will be 4.
 	// Also scale so there are fewer trade attempts if there are fewer teams.
 	let float = g.get("aiTradesFactor");
-	if (isSport("baseball")) {
+	if (__SPORT === "baseball") {
 		float *= 0.25;
 	}
 	if (g.get("numActiveTeams") < DEFAULT_NUM_TEAMS) {
@@ -277,7 +276,7 @@ const betweenAiTeams = async () => {
 
 	// NHL-style deadline frenzy (hockey only): volume spikes approaching the trade deadline and is halved the rest of the season
 	let frenzy = false;
-	if (isSport("hockey")) {
+	if (__SPORT === "hockey") {
 		const daysUntilDeadline = await getDaysUntilTradeDeadline();
 		const frenzyFactor = getTradeFrenzyFactor(daysUntilDeadline);
 		float *= frenzyFactor;
@@ -291,7 +290,8 @@ const betweenAiTeams = async () => {
 	}
 
 	if (numAttempts > 0) {
-		const valueChangeCalculator = new ValueChangeCalculator();
+		// This runs every day when simulating games, so it needs to be fast
+		const valueChangeCalculator = new ValueChangeCalculator({ quick: true });
 
 		for (let i = 0; i < numAttempts; i++) {
 			const tradeTids = await attempt(valueChangeCalculator, frenzy);

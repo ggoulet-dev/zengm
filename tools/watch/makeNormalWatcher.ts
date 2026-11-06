@@ -42,8 +42,12 @@ export const makeNormalWatcher = ({
 			}
 		};
 
-		const watcher = watch(watchFiles, ignored ? { ignored } : {});
-		watcher.on("change", async () => {
+		// "all" rather than "change" so adding/deleting files triggers a build too. ignoreInitial because otherwise there is an "add" event for every existing file on startup.
+		const watcher = watch(
+			watchFiles,
+			ignored ? { ignored, ignoreInitial: true } : { ignoreInitial: true },
+		);
+		watcher.on("all", async () => {
 			await buildWrapped(currentSport);
 		});
 		eventEmitter.on("newSport", async (sport) => {

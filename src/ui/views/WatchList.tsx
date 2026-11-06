@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { dropdownOptions } from "../hooks/useDropdownOptions.tsx";
 import { Dropdown } from "react-bootstrap";
 import { PHASE, PLAYER } from "../../common/constants.ts";
 import useTitleBar from "../hooks/useTitleBar.tsx";
@@ -19,6 +20,7 @@ import { Flag, WatchBlock } from "../components/WatchBlock.tsx";
 import type { DataTableRow } from "../components/DataTable/index.tsx";
 import Note from "./Player/Note.tsx";
 import { ActionButton } from "../components/ActionButton.tsx";
+import { showUndoNotification } from "../components/UndoNotification.tsx";
 
 const ClearButton = ({
 	onClick,
@@ -26,7 +28,7 @@ const ClearButton = ({
 	processing,
 }: {
 	onClick: (type: "all" | number) => void;
-	players: any[];
+	players: View<"watchList">["players"];
 	processing: boolean;
 }) => {
 	const { numWatchColors } = useLocal(["numWatchColors"]);
@@ -44,7 +46,7 @@ const ClearButton = ({
 		return (
 			<Dropdown>
 				<Dropdown.Toggle variant="danger" disabled={processing}>
-					Clear Watch List
+					Clear watch list
 				</Dropdown.Toggle>
 				<Dropdown.Menu>
 					<Dropdown.Item
@@ -124,7 +126,7 @@ export const getWatchListColsAndRows = ({
 		},
 	);
 
-	const rows: DataTableRow[] = players.map((p) => {
+	const rows: DataTableRow<"player">[] = players.map((p) => {
 		let contract;
 		let exp = null;
 		if (p.tid === PLAYER.RETIRED) {
@@ -222,10 +224,20 @@ const WatchList = ({
 
 	useTitleBar({
 		title: "Watch List",
-		dropdownView: "watch_list",
-		dropdownFields: {
-			statTypes: statType,
-			playoffsCombined: playoffs,
+		dropdown: {
+			fields: [
+				{
+					key: "statType",
+					options: dropdownOptions.statTypesStrict,
+					value: statType,
+				},
+				{
+					key: "playoffs",
+					options: dropdownOptions.playoffsCombined,
+					value: playoffs,
+				},
+			],
+			view: "watchList",
 		},
 	});
 
@@ -284,8 +296,13 @@ const WatchList = ({
 				players={players}
 				onClick={async (type) => {
 					setClearing(true);
-					await toWorker("main", "clearWatchList", type);
+					const undoKey = await toWorker("main", "clearWatchList", type);
 					setClearing(false);
+
+					showUndoNotification({
+						undoKey,
+						title: `Cleared watch list${type === "all" ? "" : ` ${type}`}`,
+					});
 				}}
 				processing={clearing}
 			/>

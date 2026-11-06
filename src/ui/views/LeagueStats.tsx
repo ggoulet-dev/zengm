@@ -1,40 +1,49 @@
 import type { ReactNode } from "react";
+import { dropdownOptions } from "../hooks/useDropdownOptions.tsx";
 import { helpers } from "../util/helpers.ts";
 import { getCols } from "../../common/getCols.ts";
 import useTitleBar from "../hooks/useTitleBar.tsx";
 import { DataTable } from "../components/DataTable/index.tsx";
 import { MoreLinks } from "../components/MoreLinks.tsx";
 import type { View } from "../../common/types.ts";
-import { isSport } from "../../common/sportFunctions.ts";
 import { expandFieldingStats } from "../util/expandFieldingStats.baseball.ts";
 
 export const formatMaybeInteger = (x: number) =>
 	Number.isInteger(x) ? String(x) : x.toFixed(1);
 
 const LeagueStats = ({
-	abbrev,
 	playoffs,
 	seasons,
 	stats,
 	superCols,
+	team,
 	teamOpponent,
-	tid,
 	ties,
 	otl,
 	usePts,
 }: View<"leagueStats">) => {
 	useTitleBar({
 		title: "League Stats",
-		dropdownView: "league_stats",
-		dropdownFields: {
-			teamsAndAll: abbrev,
-			teamAdvanced: teamOpponent,
-			playoffs,
+		dropdown: {
+			fields: [
+				{
+					key: "team",
+					options: { type: "teams", all: true },
+					value: team,
+				},
+				{
+					key: "teamOpponent",
+					options: dropdownOptions.teamAdvanced,
+					value: teamOpponent,
+				},
+				{ key: "playoffs", options: dropdownOptions.playoffs, value: playoffs },
+			],
+			view: "leagueStats",
 		},
 	});
 
 	const basicColNames =
-		tid < 0
+		team === "all"
 			? ["Season", "# Teams", "stat:gp", "W", "L"]
 			: ["Season", "stat:gp", "W", "L"];
 	if (otl) {
@@ -65,7 +74,7 @@ const LeagueStats = ({
 			if (ties) {
 				actualSuperCols[0].colspan += 1;
 			}
-			if (tid >= 0) {
+			if (team !== "all") {
 				actualSuperCols[0].colspan -= 1;
 			}
 			if (usePts) {
@@ -93,7 +102,7 @@ const LeagueStats = ({
 	}
 
 	if (
-		isSport("baseball") &&
+		__SPORT === "baseball" &&
 		(teamOpponent === "fielding" || teamOpponent === "oppFielding")
 	) {
 		seasons = expandFieldingStats({
@@ -121,7 +130,7 @@ const LeagueStats = ({
 		// Create the cells for this row.
 		const data: { [key: string]: ReactNode } = {
 			season:
-				abbrev === "all" ? (
+				team === "all" ? (
 					<a
 						href={helpers.leagueUrl([
 							"team_stats",
@@ -133,13 +142,19 @@ const LeagueStats = ({
 						{s.season}
 					</a>
 				) : (
-					<a href={helpers.leagueUrl(["roster", `${abbrev}_${tid}`, s.season])}>
+					<a
+						href={helpers.leagueUrl([
+							"roster",
+							helpers.getTeamUrlPart(team),
+							s.season,
+						])}
+					>
 						{s.season}
 					</a>
 				),
 		};
 
-		if (abbrev === "all") {
+		if (team === "all") {
 			data.numTeams = s.numTeams;
 		}
 
@@ -165,14 +180,14 @@ const LeagueStats = ({
 			: (s.stats.avgAge as number).toFixed(1);
 
 		for (const stat of stats) {
-			data[stat] = helpers.roundStat((s.stats as any)[stat], stat);
+			data[stat] = helpers.roundStat(s.stats[stat], stat);
 		}
 
 		return {
 			key:
-				isSport("baseball") &&
+				__SPORT === "baseball" &&
 				(teamOpponent === "fielding" || teamOpponent === "oppFielding")
-					? `${s.season}-${(s.stats as any).pos}`
+					? `${s.season}-${s.stats.pos}`
 					: s.season,
 			data: Object.values(data),
 		};

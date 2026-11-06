@@ -23,7 +23,7 @@ type UserOrOther = "user" | "other";
 
 type TradeProps = View<"trade">;
 type Stats = TradeProps["stats"];
-type Picks = TradeProps["userRoster"];
+type Picks = TradeProps["userPicks"];
 type Roster = TradeProps["otherRoster"];
 
 type SortKey = string;
@@ -142,11 +142,23 @@ const AssetRow = ({
 				cursor: disabled ? "default" : "pointer",
 			}}
 			title={title}
+			role="button"
+			tabIndex={0}
 			onClick={(event) => {
 				if (
 					!disabled &&
 					!shouldIgnoreClick(event.currentTarget, event.target)
 				) {
+					onToggleInclude();
+				}
+			}}
+			onKeyDown={(event) => {
+				if (
+					!disabled &&
+					event.target === event.currentTarget &&
+					(event.key === "Enter" || event.key === " ")
+				) {
+					event.preventDefault();
 					onToggleInclude();
 				}
 			}}
@@ -212,7 +224,9 @@ const PlayerRows = ({
 	const sorted = [...filtered].sort((a, b) => {
 		if (sortKey.startsWith("stat:")) {
 			const stat = sortKey.slice(5);
-			return (b.stats[stat] ?? 0) - (a.stats[stat] ?? 0);
+			const get = (p: Roster[number]) =>
+				(p.stats as unknown as Record<string, number | undefined>)[stat] ?? 0;
+			return get(b) - get(a);
 		}
 
 		switch (sortKey) {

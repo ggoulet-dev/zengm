@@ -3,22 +3,35 @@ import useTitleBar from "../hooks/useTitleBar.tsx";
 import { helpers } from "../util/helpers.ts";
 import { getCols } from "../../common/getCols.ts";
 import type { View } from "../../common/types.ts";
-import { bySport, isSport } from "../../common/sportFunctions.ts";
+import { bySport } from "../../common/sportFunctions.ts";
 import { wrappedPlayerNameLabels } from "../components/PlayerNameLabels.tsx";
 import type { DataTableRow } from "../components/DataTable/index.tsx";
 import { useLocal } from "../util/local.ts";
 
 const PlayerFeats = ({
-	abbrev,
 	feats,
 	quarterLengthFactor,
 	season,
 	stats,
+	team,
 }: View<"playerFeats">) => {
 	useTitleBar({
 		title: "Statistical Feats",
-		dropdownView: "player_feats",
-		dropdownFields: { teamsAndAll: abbrev, seasonsAndAll: season },
+		dropdown: {
+			fields: [
+				{
+					key: "team",
+					options: { type: "teams", all: true, watch: true },
+					value: team,
+				},
+				{
+					key: "season",
+					options: { type: "seasons", all: true },
+					value: season,
+				},
+			],
+			view: "playerFeats",
+		},
 	});
 	const { userTid } = useLocal(["userTid"]);
 
@@ -33,7 +46,7 @@ const PlayerFeats = ({
 		"Type",
 	]);
 
-	const rows: DataTableRow[] = feats.map((p) => {
+	const rows: DataTableRow<"player">[] = feats.map((p) => {
 		const result = `${p.result} ${p.score}`;
 
 		return {
@@ -95,38 +108,39 @@ const PlayerFeats = ({
 		};
 	});
 
-	const superCols = isSport("football")
-		? [
-				{
-					title: "",
-					colspan: 3,
-				},
-				{
-					title: "Passing",
-					colspan: 4,
-				},
-				{
-					title: "Rushing",
-					colspan: 3,
-				},
-				{
-					title: "Receiving",
-					colspan: 3,
-				},
-				{
-					title: "Defense",
-					colspan: 7,
-				},
-				{
-					title: "Returns",
-					colspan: 2,
-				},
-				{
-					title: "",
-					colspan: 4,
-				},
-			]
-		: undefined;
+	const superCols =
+		__SPORT === "football"
+			? [
+					{
+						title: "",
+						colspan: 3,
+					},
+					{
+						title: "Passing",
+						colspan: 4,
+					},
+					{
+						title: "Rushing",
+						colspan: 3,
+					},
+					{
+						title: "Receiving",
+						colspan: 3,
+					},
+					{
+						title: "Defense",
+						colspan: 7,
+					},
+					{
+						title: "Returns",
+						colspan: 2,
+					},
+					{
+						title: "",
+						colspan: 4,
+					},
+				]
+			: undefined;
 
 	const scaleMinimum = (amount: number) => {
 		return Math.ceil(amount * quarterLengthFactor);

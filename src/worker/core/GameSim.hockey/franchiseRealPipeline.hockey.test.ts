@@ -21,7 +21,7 @@ import { assert, test } from "vitest";
 import { league } from "../index.ts";
 import { idb } from "../../db/index.ts";
 import { g, helpers, local } from "../../util/index.ts";
-import createStreamFromLeagueObject from "../league/create/createStreamFromLeagueObject.ts";
+import { startAutoPlay } from "../league/autoPlay.ts";
 import { getDefaultSettings } from "../../views/newLeague.ts";
 import { unwrapGameAttribute } from "../../../common/unwrapGameAttribute.ts";
 
@@ -109,7 +109,7 @@ test("real pipeline: multi-season franchise from the roster", async () => {
 		const teams = helpers.addPopRank(helpers.deepCopy(data.teams));
 
 		const t0 = Date.now();
-		await league.createStream(createStreamFromLeagueObject(leagueObject), {
+		await league.createStream(leagueObject, {
 			conditions: {},
 			confs: unwrapGameAttribute(ga, "confs"),
 			divs: unwrapGameAttribute(ga, "divs"),
@@ -144,10 +144,9 @@ test("real pipeline: multi-season franchise from the roster", async () => {
 		);
 
 		// The user team is AI-managed while autoPlayUntil is set
-		local.autoPlayUntil = { season: target, phase: 0, start: Date.now() };
-		league
-			.autoPlay()
-			.catch((e: any) => console.log("autoPlay error:", e?.stack ?? e));
+		startAutoPlay(target, 0, {}).catch((error: any) =>
+			console.log("autoPlay error:", error?.stack ?? error),
+		);
 		await new Promise<void>((resolve, reject) => {
 			let lastSeason = start;
 			let lastChange = Date.now();

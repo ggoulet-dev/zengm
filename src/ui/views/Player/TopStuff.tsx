@@ -8,6 +8,7 @@ import type {
 	MoodTrait,
 	Phase,
 	Player,
+	PlayerStatAttr,
 	View,
 } from "../../../common/types.ts";
 import { MOOD_TRAITS, PHASE, PLAYER } from "../../../common/constants.ts";
@@ -28,8 +29,8 @@ import { Weight } from "../../components/Weight.tsx";
 import { confirm } from "../../util/confirm.tsx";
 import { realtimeUpdate } from "../../util/realtimeUpdate.ts";
 import { getCols } from "../../../common/getCols.ts";
-import { range } from "../../../common/utils.ts";
-import { bySport, isSport } from "../../../common/sportFunctions.ts";
+import { last, range } from "../../../common/utils.ts";
+import { bySport } from "../../../common/sportFunctions.ts";
 import {
 	NegotiationModal,
 	useNegotiaionModal,
@@ -134,7 +135,7 @@ const Relatives = ({
 			{numToHide > 0 ? (
 				<>
 					<button
-						className="btn btn-link p-0 m-0 border-0"
+						className="btn btn-link p-0 m-0 border-0 align-baseline"
 						style={BAND_LINK}
 						onClick={() => {
 							setShowAll(true);
@@ -172,7 +173,7 @@ const StatsSummary = ({
 	position: string;
 	currentSeason: number;
 	season?: number;
-	stats: string[];
+	stats: PlayerStatAttr[];
 }) => {
 	if (onlyShowIf !== undefined) {
 		if (!onlyShowIf.includes(position)) {
@@ -278,7 +279,7 @@ const StatsSummary = ({
 											"table-separator-left": separatorAfter.includes(i),
 										})}
 									>
-										{helpers.roundStat((ps as any)[stat], stat)}
+										{helpers.roundStat(ps[stat], stat)}
 									</td>
 								);
 							})}
@@ -298,7 +299,7 @@ const StatsSummary = ({
 										"table-separator-left": separatorAfter.includes(i),
 									})}
 								>
-									{helpers.roundStat(p.careerStats[stat]!, stat)}
+									{helpers.roundStat(p.careerStats[stat], stat)}
 								</td>
 							);
 						})}
@@ -468,7 +469,7 @@ const TopStuff = ({
 			skills = player.ratings.find((row) => row.season === season)?.skills;
 		}
 		if (!skills) {
-			skills = player.ratings.at(-1)!.skills;
+			skills = last(player.ratings).skills;
 		}
 
 		statusInfo = (
@@ -549,7 +550,7 @@ const TopStuff = ({
 			<ComparePlayerButton
 				pid={player.pid}
 				randomDebutsForeverPids={randomDebutsForeverPids}
-				season={retired ? "career" : player.ratings.at(-1)!.season}
+				season={retired ? "career" : last(player.ratings).season}
 			/>
 		</>
 	);
@@ -598,7 +599,7 @@ const TopStuff = ({
 			</a>
 		</span>,
 		<span key="draft">{draftInfo}</span>,
-		isSport("hockey") && college === "None" ? null : (
+		__SPORT === "hockey" && college === "None" ? null : (
 			<span key="college">
 				College{" "}
 				<a
@@ -824,7 +825,7 @@ const TopStuff = ({
 							key={name}
 							name={name}
 							onlyShowIf={onlyShowIf}
-							position={player.ratings.at(-1)!.pos}
+							position={last(player.ratings).pos}
 							phase={phase}
 							currentSeason={currentSeason}
 							season={season}

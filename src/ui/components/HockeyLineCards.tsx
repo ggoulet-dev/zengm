@@ -131,7 +131,14 @@ export const HockeyLineCards = ({
 				onClick={() => {
 					handleClick(index);
 				}}
+				onKeyDown={(event) => {
+					if (editable && (event.key === "Enter" || event.key === " ")) {
+						event.preventDefault();
+						handleClick(index);
+					}
+				}}
 				role={editable ? "button" : undefined}
+				tabIndex={editable ? 0 : undefined}
 				style={{
 					minHeight: 48,
 					border: `1px solid ${selected ? "var(--gm-blue)" : "var(--gm-line-soft)"}`,

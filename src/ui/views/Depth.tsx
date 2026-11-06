@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { dropdownOptions } from "../hooks/useDropdownOptions.tsx";
 import { useState } from "react";
 import { arrayMove } from "@dnd-kit/sortable";
 import useTitleBar from "../hooks/useTitleBar.tsx";
@@ -9,7 +10,7 @@ import { useLocal } from "../util/local.ts";
 import { DataTable } from "../components/DataTable/index.tsx";
 import { MoreLinks } from "../components/MoreLinks.tsx";
 import type { View } from "../../common/types.ts";
-import { bySport, isSport } from "../../common/sportFunctions.ts";
+import { bySport } from "../../common/sportFunctions.ts";
 import { NUM_LINES } from "../../common/constants.hockey.ts";
 import {
 	NUM_ACTIVE_BATTERS,
@@ -34,7 +35,7 @@ const lowerCaseWords = (string: string) => {
 	return string
 		.split(" ")
 		.map((word) =>
-			isSport("baseball") && word === "DH)"
+			__SPORT === "baseball" && word === "DH)"
 				? "DH)"
 				: `${word.charAt(0).toLowerCase()}${word.slice(1)}`,
 		)
@@ -96,12 +97,10 @@ const posNames = bySport<Record<string, string> | undefined>({
 	default: undefined,
 });
 
-const numLinesByPos: Record<string, number> | undefined = isSport("hockey")
-	? NUM_LINES
-	: undefined;
+const numLinesByPos: Record<string, number> | undefined =
+	__SPORT === "hockey" ? NUM_LINES : undefined;
 
 const Depth = ({
-	abbrev,
 	editable,
 	keepRosterSorted,
 	multiplePositionsWarning,
@@ -115,7 +114,11 @@ const Depth = ({
 	teamJersey,
 	tid,
 }: View<"depth">) => {
-	if (!isSport("baseball") && !isSport("football") && !isSport("hockey")) {
+	if (
+		__SPORT !== "baseball" &&
+		__SPORT !== "football" &&
+		__SPORT !== "hockey"
+	) {
 		throw new Error("Not implemented");
 	}
 
@@ -138,9 +141,18 @@ const Depth = ({
 			hockey: "Lines",
 			default: "Depth Chart",
 		}),
-		dropdownView: "depth",
-		dropdownFields: { depth: pos, teams: abbrev, playoffsCombined: playoffs },
-		moreInfoAbbrev: abbrev,
+		dropdown: {
+			fields: [
+				{ key: "pos", options: dropdownOptions.depth, value: pos },
+				{ key: "team", options: { type: "teams" }, value: tid },
+				{
+					key: "playoffs",
+					options: dropdownOptions.playoffsCombined,
+					value: playoffs,
+				},
+			],
+			view: "depth",
+		},
 		moreInfoSeason: season,
 		moreInfoTid: tid,
 	});
@@ -183,7 +195,7 @@ const Depth = ({
 	const numLines = numLinesByPos ? numLinesByPos[pos]! : 1;
 
 	let rowLabels: string[] | undefined;
-	if (isSport("hockey")) {
+	if (__SPORT === "hockey") {
 		if (pos === "F") {
 			rowLabels = range(NUM_LINES.F).flatMap((i) => [
 				`L${i + 1} C`,
@@ -195,7 +207,7 @@ const Depth = ({
 		} else if (pos === "G") {
 			rowLabels = ["Starter", "Backup"];
 		}
-	} else if (isSport("baseball")) {
+	} else if (__SPORT === "baseball") {
 		if (pos === "L" || pos === "LP") {
 			rowLabels = range(1, 10).map(String);
 		} else if (pos === "D") {
@@ -225,7 +237,7 @@ const Depth = ({
 
 	const getIDsToSave = (pids: number[]): number[] => {
 		// For baseball lineup where saved IDs are not player IDs
-		if (isSport("baseball") && (pos === "L" || pos === "LP")) {
+		if (__SPORT === "baseball" && (pos === "L" || pos === "LP")) {
 			return pids.map((pid) => {
 				const p2 = players.find((p) => p.pid === pid);
 				if (!p2) {
@@ -262,7 +274,7 @@ const Depth = ({
 			"Pos",
 			"Age",
 			...positions.flatMap((position) => {
-				if (isSport("baseball") && pos !== "P") {
+				if (__SPORT === "baseball" && pos !== "P") {
 					return ["Ovr", "Pot"];
 				} else {
 					return [`rating:ovr${position}`, `rating:pot${position}`];
@@ -274,11 +286,11 @@ const Depth = ({
 		overrides,
 	);
 
-	const rows: DataTableRow[] = playersSorted.map((p, i) => {
+	const rows: DataTableRow<"player">[] = playersSorted.map((p, i) => {
 		let highlightPosOvr: string | undefined;
-		if (isSport("hockey") && pos === "F" && i < numLines * numStarters) {
+		if (__SPORT === "hockey" && pos === "F" && i < numLines * numStarters) {
 			highlightPosOvr = i % numStarters === 0 ? "C" : "W";
-		} else if (isSport("baseball") && pos === "P") {
+		} else if (__SPORT === "baseball" && pos === "P") {
 			if (i < 5) {
 				highlightPosOvr = "SP";
 			} else if (i < numStarters) {
@@ -287,8 +299,11 @@ const Depth = ({
 		}
 
 		let lineupPos;
-		if (isSport("baseball") && pos === "D" && rowLabels?.[i]) {
+		if (__SPORT === "baseball" && pos === "D" && rowLabels?.[i]) {
 			lineupPos = rowLabels[i];
+		} else if (__SPORT === "baseball" && pos === "P") {
+			// Lineup position is not relevant on the pitching depth screen
+			lineupPos = p.ratings.pos;
 		} else {
 			lineupPos = p.lineupPos ?? p.ratings.pos;
 		}
@@ -305,9 +320,9 @@ const Depth = ({
 			classNames: ({ isDragged }) => ({
 				separator:
 					!isDragged &&
-					((isSport("baseball") && pos === "P" && i === 4) ||
-						(isSport("baseball") && pos === "D" && i === 8) ||
-						(isSport("baseball") && pos === "DP" && i === 7) ||
+					((__SPORT === "baseball" && pos === "P" && i === 4) ||
+						(__SPORT === "baseball" && pos === "D" && i === 8) ||
+						(__SPORT === "baseball" && pos === "DP" && i === 7) ||
 						((i % numStarters) + 1 === numStarters &&
 							i < numLines * numStarters &&
 							i !== playersSorted.length - 1)),
@@ -327,7 +342,7 @@ const Depth = ({
 					: null,
 				{
 					value:
-						isSport("baseball") && (pos === "D" || pos === "DP")
+						__SPORT === "baseball" && (pos === "D" || pos === "DP")
 							? p.ratings.pos
 							: p.pid >= 0
 								? lineupPos
@@ -336,23 +351,25 @@ const Depth = ({
 									: null,
 					classNames: {
 						"text-danger":
-							isSport("baseball") && p.lineupPos !== undefined
-								? p.pid >= 0 &&
-									p.lineupPos !== "DH" &&
-									p.lineupPos !== p.ratings.pos
-								: isSport("baseball") && (pos === "D" || pos === "DP")
-									? rowLabels?.[i] !== undefined &&
-										rowLabels[i] !== "DH" &&
-										rowLabels[i] !== p.ratings.pos
-									: !isSport("baseball") &&
-										p.pid >= 0 &&
-										pos !== "KR" &&
-										pos !== "PR" &&
-										!positions.includes(p.ratings.pos),
+							__SPORT === "baseball" && pos === "P"
+								? false
+								: __SPORT === "baseball" && p.lineupPos !== undefined
+									? p.pid >= 0 &&
+										p.lineupPos !== "DH" &&
+										p.lineupPos !== p.ratings.pos
+									: __SPORT === "baseball" && (pos === "D" || pos === "DP")
+										? rowLabels?.[i] !== undefined &&
+											rowLabels[i] !== "DH" &&
+											rowLabels[i] !== p.ratings.pos
+										: __SPORT !== "baseball" &&
+											p.pid >= 0 &&
+											pos !== "KR" &&
+											pos !== "PR" &&
+											!positions.includes(p.ratings.pos),
 					},
 				},
 				p.age,
-				...(isSport("baseball") && pos !== "P"
+				...(__SPORT === "baseball" && pos !== "P"
 					? [
 							!challengeNoRatings && p.pid >= 0
 								? (p.ratings.ovrs[lineupPos] ?? p.ratings.ovr)
@@ -387,16 +404,16 @@ const Depth = ({
 
 	return (
 		<>
-			<MoreLinks type="team" page="depth" abbrev={abbrev} tid={tid} />
+			<MoreLinks type="team" page="depth" tid={tid} />
 			<p>
-				{isSport("football") ? (
+				{__SPORT === "football" ? (
 					<>
 						Click or drag row handles to move players between the starting
 						lineup <span className="table-info legend-square" /> and the bench{" "}
 						<span className="table-secondary legend-square" />.
 					</>
 				) : null}
-				{isSport("hockey")
+				{__SPORT === "hockey"
 					? "There are four lines of forwards (centers and wings) and three lines of defensive players. The top lines play the most. All the players in a line will generally play together, but when injuries or other disruptions occur, a player will be moved up from below."
 					: null}
 			</p>
@@ -409,7 +426,7 @@ const Depth = ({
 
 			<ul
 				className={`nav nav-tabs mb-3 ${
-					isSport("baseball") ? "" : "d-none d-sm-flex"
+					__SPORT === "baseball" ? "" : "d-none d-sm-flex"
 				}`}
 			>
 				{Object.keys(numStartersByPos).map((pos2) => {
@@ -422,7 +439,7 @@ const Depth = ({
 
 					let text = posNames ? posNames[pos2] : pos2;
 					if (
-						isSport("baseball") &&
+						__SPORT === "baseball" &&
 						posNames &&
 						showDH === "noDH" &&
 						(pos2 === "DP" || pos2 === "LP")
@@ -436,7 +453,12 @@ const Depth = ({
 								className={clsx("nav-link", {
 									active: pos === pos2,
 								})}
-								href={helpers.leagueUrl(["depth", pos2, `${abbrev}_${tid}`])}
+								href={helpers.leagueUrl([
+									"depth",
+									pos2,
+									helpers.getTeamUrlPart(tid),
+								])}
+								data-no-scroll-reset
 							>
 								{text}
 							</a>
@@ -445,7 +467,7 @@ const Depth = ({
 				})}
 			</ul>
 
-			{isSport("hockey") ? (
+			{__SPORT === "hockey" ? (
 				<div className="btn-group mb-3">
 					<button
 						className={clsx("btn btn-light-bordered", {
@@ -474,17 +496,14 @@ const Depth = ({
 
 			{editable ? (
 				<>
-					<div className="btn-group mb-2">
+					<div className="d-flex gap-2 mb-2">
 						<button
-							className="btn btn-light-bordered"
+							className="btn btn-secondary"
 							onClick={() => handleAutoSort(pos)}
 						>
 							Auto sort {posNames ? lowerCaseWords(posNames[pos]!) : pos}
 						</button>
-						<button
-							className="btn btn-light-bordered"
-							onClick={handleAutoSortAll}
-						>
+						<button className="btn btn-secondary" onClick={handleAutoSortAll}>
 							Auto sort all
 						</button>
 					</div>
@@ -511,14 +530,14 @@ const Depth = ({
 				</>
 			) : null}
 
-			{isSport("hockey") && pos === "F" && showTable ? (
+			{__SPORT === "hockey" && pos === "F" && showTable ? (
 				<div className="alert alert-info d-inline-block">
 					Each line of forwards is made up of one center and two wings, as shown
 					by the line and position labels in the first column.
 				</div>
 			) : null}
 
-			{isSport("hockey") && pos === "G" ? (
+			{__SPORT === "hockey" && pos === "G" ? (
 				<div className="alert alert-info">
 					During the regular season, your starting goalie will automatically get
 					some rest days. Rest days are based on how many consecutive games your
@@ -528,27 +547,39 @@ const Depth = ({
 				</div>
 			) : null}
 
-			{isSport("baseball") && pos === "L" ? (
+			{__SPORT === "baseball" && pos === "L" ? (
 				<div className="alert alert-info d-inline-block">
 					To move players in and out of the starting lineup, switch to the{" "}
-					<a href={helpers.leagueUrl(["depth", "D", `${abbrev}_${tid}`])}>
+					<a
+						href={helpers.leagueUrl([
+							"depth",
+							"D",
+							helpers.getTeamUrlPart(tid),
+						])}
+					>
 						Defense tab
 					</a>
 					.
 				</div>
 			) : null}
 
-			{isSport("baseball") && pos === "LP" ? (
+			{__SPORT === "baseball" && pos === "LP" ? (
 				<div className="alert alert-info d-inline-block">
 					To move players in and out of the starting lineup, switch to the{" "}
-					<a href={helpers.leagueUrl(["depth", "DP", `${abbrev}_${tid}`])}>
+					<a
+						href={helpers.leagueUrl([
+							"depth",
+							"DP",
+							helpers.getTeamUrlPart(tid),
+						])}
+					>
 						Defense tab
 					</a>
 					.
 				</div>
 			) : null}
 
-			{isSport("hockey") && !showTable ? (
+			{__SPORT === "hockey" && !showTable ? (
 				<HockeyLineCards
 					key={pos}
 					challengeNoRatings={!!challengeNoRatings}

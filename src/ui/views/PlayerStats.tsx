@@ -1,10 +1,11 @@
 import { DataTable } from "../components/DataTable/index.tsx";
+import { dropdownOptions } from "../hooks/useDropdownOptions.tsx";
 import { MoreLinks } from "../components/MoreLinks.tsx";
 import useTitleBar from "../hooks/useTitleBar.tsx";
 import { helpers } from "../util/helpers.ts";
 import { getCols } from "../../common/getCols.ts";
 import type { View } from "../../common/types.ts";
-import { bySport, isSport } from "../../common/sportFunctions.ts";
+import { bySport } from "../../common/sportFunctions.ts";
 import { wrappedAgeAtDeath } from "../components/AgeAtDeath.tsx";
 import { wrappedPlayerNameLabels } from "../components/PlayerNameLabels.tsx";
 import { expandFieldingStats } from "../util/expandFieldingStats.baseball.ts";
@@ -18,7 +19,7 @@ export const formatStatGameHigh = (
 	stat: string,
 	statType?: string,
 ) => {
-	if (isSport("baseball")) {
+	if (__SPORT === "baseball") {
 		// Catcher-only fielding stats
 		if (
 			ps.pos !== "C" &&
@@ -56,7 +57,7 @@ export const formatStatGameHigh = (
 		);
 	}
 
-	if (isSport("basketball") && (stat === "pm100" || stat === "onOff100")) {
+	if (__SPORT === "basketball" && (stat === "pm100" || stat === "onOff100")) {
 		return <PlusMinus>{ps[stat]}</PlusMinus>;
 	}
 
@@ -103,29 +104,53 @@ const summableStat = (stat: string) =>
 	!NON_SUMMABLE_STATS.includes(stat);
 
 const PlayerStats = ({
-	abbrev,
 	players,
 	playoffs,
 	season,
 	statType,
 	stats,
 	superCols,
+	team,
 }: View<"playerStats">) => {
 	useTitleBar({
 		title: "Player Stats",
 		jumpTo: true,
 		jumpToSeason: season,
-		dropdownView: "player_stats",
-		dropdownFields: {
-			teamsAndAllWatchPlayoffs: abbrev,
-			seasonsAndCareer: season,
-			statTypesAdv: statType,
-			playoffsCombined: playoffs,
+		dropdown: {
+			fields: [
+				{
+					key: "team",
+					options: {
+						type: "teams",
+						all: true,
+						remainingPlayoffTeams: true,
+						watch: true,
+					},
+					value: team,
+				},
+				{
+					key: "season",
+					options: { type: "seasons", career: true, all: true },
+					value: season,
+				},
+				{
+					key: "statType",
+					options: dropdownOptions.statTypesAdv,
+					value: statType,
+				},
+				{
+					key: "playoffs",
+					options: dropdownOptions.playoffsCombined,
+					value: playoffs,
+				},
+			],
+			view: "playerStats",
 		},
 	});
 	const { userTid } = useLocal(["userTid"]);
 
 	const cols = getCols([
+		"#",
 		"Name",
 		"Pos",
 		"Age",
@@ -145,45 +170,30 @@ const PlayerStats = ({
 	}
 
 	let sortCol = cols.length - 1;
-	if (isSport("football")) {
+	if (__SPORT === "football") {
 		if (statType === "passing") {
-			sortCol = 9;
+			sortCol = 10;
 		} else if (statType === "rushing") {
 			sortCol = cols.length - 3;
 		} else if (statType === "defense") {
-			sortCol = 16;
+			sortCol = 17;
 		} else if (statType === "kicking") {
 			sortCol = cols.length - 11;
 		} else if (statType === "returns") {
-			sortCol = 12;
+			sortCol = 13;
 		}
 	}
 
-	let statsProperty:
-		| "careerStats"
-		| "careerStatsPlayoffs"
-		| "careerStatsCombined"
-		| "stats";
-	if (season === "career") {
-		statsProperty =
-			playoffs === "playoffs"
-				? "careerStatsPlayoffs"
-				: playoffs === "combined"
-					? "careerStatsCombined"
-					: "careerStats";
-	} else {
-		statsProperty = "stats";
-	}
+	const playersExpanded =
+		__SPORT === "baseball" && statType === "fielding"
+			? expandFieldingStats({
+					rows: players,
+					stats,
+					statsProperty: "stats",
+				})
+			: players;
 
-	if (isSport("baseball") && statType === "fielding") {
-		players = expandFieldingStats({
-			rows: players,
-			stats,
-			statsProperty,
-		});
-	}
-
-	const rows: DataTableRow[] = players.map((p) => {
+	const rows: DataTableRow<"player">[] = playersExpanded.map((p) => {
 		// HACKS to show right stats, info
 		let actualAbbrev;
 		let actualTid;
@@ -194,17 +204,15 @@ const PlayerStats = ({
 			actualAbbrev = p.stats.abbrev;
 			actualTid = p.stats.tid;
 		}
-		if (statsProperty !== "stats") {
-			p.stats = p[statsProperty];
-		}
-
 		const statsRow = stats.map((stat) =>
 			formatStatGameHigh(p.stats, stat, statType),
 		);
 
 		let key;
-		if (isSport("baseball") && statType === "fielding") {
-			key = `${p.pid}-${p.stats.season}-${p.stats.pos}`;
+		if (__SPORT === "baseball" && statType === "fielding") {
+			// pos is added by expandFieldingStats
+			const pos = "pos" in p.stats ? p.stats.pos : undefined;
+			key = `${p.pid}-${p.stats.season}-${pos}`;
 		} else if (season === "all") {
 			key = `${p.pid}-${p.stats.season}`;
 		} else {
@@ -222,11 +230,12 @@ const PlayerStats = ({
 				playoffs,
 			},
 			data: [
+				null,
 				wrappedPlayerNameLabels({
 					pid: p.pid,
 					injury: p.injury,
 					season: numericSeason,
-					skills: p.ratings.skills,
+					skills: p.skills,
 					jerseyNumber: p.stats.jerseyNumber,
 					defaultWatch: p.watch,
 					firstName: p.firstName,
@@ -246,7 +255,7 @@ const PlayerStats = ({
 					href={helpers.leagueUrl([
 						"roster",
 						`${actualAbbrev}_${actualTid}`,
-						...(season === "career" ? [] : [p.stats.season]),
+						season === "career" ? undefined : p.stats.season,
 					])}
 				>
 					{actualAbbrev}
@@ -265,7 +274,10 @@ const PlayerStats = ({
 
 	// In basketball, only the "totals" stat type contains stats that can be summed across all players
 	let footer: FooterRow | undefined;
-	if (players.length > 0 && (!isSport("basketball") || statType === "totals")) {
+	if (
+		playersExpanded.length > 0 &&
+		(__SPORT !== "basketball" || statType === "totals")
+	) {
 		const statSums = stats.map((stat) => {
 			if (!summableStat(stat)) {
 				return null;
@@ -273,8 +285,8 @@ const PlayerStats = ({
 
 			let sum = 0;
 			let numValues = 0;
-			for (const p of players) {
-				const value = p.stats[stat];
+			for (const p of playersExpanded) {
+				const value = (p.stats as Record<string, unknown>)[stat];
 				if (typeof value === "number" && !Number.isNaN(value)) {
 					sum += value;
 					numValues += 1;
@@ -322,9 +334,10 @@ const PlayerStats = ({
 			<DataTable
 				cols={cols}
 				defaultSort={[sortCol, "desc"]}
-				defaultStickyCols={window.mobile ? 0 : 1}
+				defaultStickyCols={window.mobile ? 0 : 2}
 				footer={footer}
 				name={`PlayerStats${statType}`}
+				rankCol={0}
 				rows={rows}
 				superCols={superCols}
 				pagination

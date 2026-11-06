@@ -11,10 +11,10 @@ import {
 import { getRfaRightsTid } from "../freeAgents/rfa.hockey.ts";
 import { farmEnabled, isOnFarm } from "./farm.hockey.ts";
 import { manageFarmTeam } from "./manageFarm.hockey.ts";
-import { bySport, isSport } from "../../../common/sportFunctions.ts";
+import { bySport } from "../../../common/sportFunctions.ts";
 import { last, orderBy } from "../../../common/utils.ts";
 
-export const dropPlayers = async (players: Player[], numToDrop: number) => {
+const dropPlayers = async (players: Player[], numToDrop: number) => {
 	// Automatically drop lowest value players until we reach g.get("maxRosterSize")
 
 	// Only drop player from a position there is an excess of (no dropping your only kicker)
@@ -255,7 +255,7 @@ const checkRosterSizes = async (
 				// Auto-add players. Farm call-ups already happened in manageFarmTeam above, so any remaining shortfall needs free agents.
 				while (numPlayersOnRoster < g.get("minRosterSize")) {
 					// See also core.phase
-					let p: any = minFreeAgents.shift();
+					let p = minFreeAgents.shift();
 
 					if (!p) {
 						p = await player.genRandomFreeAgent();
@@ -269,7 +269,7 @@ const checkRosterSizes = async (
 				}
 			}
 		} else if (
-			isSport("hockey") &&
+			__SPORT === "hockey" &&
 			!useFarm &&
 			!userTeamAndActive &&
 			Object.keys(POSITION_COUNTS).length > 0 &&

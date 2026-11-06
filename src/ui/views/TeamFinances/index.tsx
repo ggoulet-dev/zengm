@@ -9,8 +9,9 @@ import {
 import { DataTable } from "../../components/DataTable/index.tsx";
 import { MoreLinks } from "../../components/MoreLinks.tsx";
 import useTitleBar from "../../hooks/useTitleBar.tsx";
+import { dropdownOptions } from "../../hooks/useDropdownOptions.tsx";
 import { helpers } from "../../util/helpers.ts";
-import { logEvent } from "../../util/logEvent.ts";
+import { showNotification } from "../../util/showNotification.ts";
 import { toWorker } from "../../util/toWorker.ts";
 import { getCols } from "../../../common/getCols.ts";
 import { useLocal } from "../../util/local.ts";
@@ -257,10 +258,9 @@ const FinancesForm = ({
 			autoTicketPrice: state.autoTicketPrice,
 		});
 
-		logEvent({
+		showNotification({
 			type: "success",
 			text: "Saved team finance settings.",
-			saveToDb: false,
 		});
 
 		setState((state2) => ({
@@ -719,7 +719,6 @@ const highlightZeroNegative = (amount: number) => {
 };
 
 const TeamFinances = ({
-	abbrev,
 	autoTicketPrice,
 	barData,
 	contractTotals,
@@ -736,8 +735,13 @@ const TeamFinances = ({
 }: View<"teamFinances">) => {
 	useTitleBar({
 		title: "Team Finances",
-		dropdownView: "team_finances",
-		dropdownFields: { teams: abbrev, shows: show },
+		dropdown: {
+			fields: [
+				{ key: "team", options: { type: "teams" }, value: tid },
+				{ key: "show", options: dropdownOptions.shows, value: show },
+			],
+			view: "teamFinances",
+		},
 	});
 
 	const {
@@ -848,7 +852,7 @@ const TeamFinances = ({
 
 	return (
 		<>
-			<MoreLinks type="team" page="team_finances" abbrev={abbrev} tid={tid} />
+			<MoreLinks type="team" page="team_finances" tid={tid} />
 
 			<PayrollInfo
 				luxuryTaxAmount={luxuryTaxAmount}

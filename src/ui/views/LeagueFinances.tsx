@@ -14,8 +14,10 @@ const LeagueFinances = ({ season, teams }: View<"leagueFinances">) => {
 		title: "League Finances",
 		jumpTo: true,
 		jumpToSeason: season,
-		dropdownView: "league_finances",
-		dropdownFields: { seasons: season },
+		dropdown: {
+			fields: [{ key: "season", options: { type: "seasons" }, value: season }],
+			view: "leagueFinances",
+		},
 	});
 
 	const {
@@ -92,7 +94,7 @@ const LeagueFinances = ({ season, teams }: View<"leagueFinances">) => {
 					`${t.seasonAttrs.abbrev}_${t.seasonAttrs.tid}`,
 				]),
 			),
-			helpers.numberWithCommas(Math.round(t.seasonAttrs.pop * 1000000)),
+			helpers.numberWithCommas(Math.round(t.seasonAttrs.pop * 1_000_000)),
 			helpers.numberWithCommas(Math.round(t.seasonAttrs.att)),
 			...(budget
 				? [

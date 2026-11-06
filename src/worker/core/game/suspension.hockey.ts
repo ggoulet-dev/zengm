@@ -1,4 +1,3 @@
-import { isSport } from "../../../common/sportFunctions.ts";
 import type { Player, PlayerInjury } from "../../../common/types.ts";
 
 // Hockey supplemental discipline: major penalties (from GameSim's majorPenalties output) can draw a
@@ -59,7 +58,7 @@ export const getEffectivePlayThroughInjuries = (
 	injury: PlayerInjury,
 	playThroughInjuries: number,
 ) => {
-	if (isSport("hockey") && injury.type === SUSPENSION_INJURY_TYPE) {
+	if (__SPORT === "hockey" && injury.type === SUSPENSION_INJURY_TYPE) {
 		return 0;
 	}
 

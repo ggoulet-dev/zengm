@@ -1,4 +1,3 @@
-import { isSport } from "../../../common/sportFunctions.ts";
 import {
 	FARM_CAP_RELIEF,
 	FARM_ELIGIBLE_MAX_AGE,
@@ -8,7 +7,7 @@ import { g } from "../../util/index.ts";
 import { hasActiveClause } from "../player/clause.hockey.ts";
 import type { Player } from "../../../common/types.ts";
 
-export const farmEnabled = () => isSport("hockey") && g.get("farmSystem");
+export const farmEnabled = () => __SPORT === "hockey" && g.get("farmSystem");
 
 // Single source of truth for "this player doesn't dress". When farmSystem is
 // disabled, players with a leftover farm flag behave as actives everywhere.
@@ -20,7 +19,7 @@ export const careerRegularSeasonGp = (p: Pick<Player, "stats">) => {
 	let gp = 0;
 	for (const row of p.stats) {
 		if (!row.playoffs) {
-			gp += row.gp;
+			gp += row.gp ?? 0;
 		}
 	}
 

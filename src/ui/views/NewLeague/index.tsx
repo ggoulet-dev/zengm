@@ -1,5 +1,12 @@
 import { m, AnimatePresence } from "framer-motion";
-import { useState, useReducer, useCallback, useEffect, useId } from "react";
+import {
+	useState,
+	useReducer,
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useId,
+} from "react";
 import {
 	DIFFICULTY,
 	PHASE,
@@ -17,7 +24,7 @@ import {
 } from "../../components/LeagueFileUpload.tsx";
 import useTitleBar from "../../hooks/useTitleBar.tsx";
 import { helpers } from "../../util/helpers.ts";
-import { logEvent } from "../../util/logEvent.ts";
+import { showNotification } from "../../util/showNotification.ts";
 import { toWorker } from "../../util/toWorker.ts";
 import { useLocal } from "../../util/local.ts";
 import type {
@@ -736,12 +743,12 @@ const NewLeague = (props: View<"newLeague">) => {
 				phase = PHASE.PRESEASON;
 				// Can't set tid yet because we haven't loaded teams for this season - do it later with rebuildAbbrevPending
 			} else {
-				season = Number.parseInt(safeLocalStorage.getItem("prevSeason") as any);
+				season = Number.parseInt(safeLocalStorage.getItem("prevSeason") ?? "");
 				if (Number.isNaN(season)) {
 					season = REAL_PLAYERS_INFO?.MAX_SEASON ?? new Date().getFullYear();
 				}
 				phase = Number.parseInt(
-					safeLocalStorage.getItem("prevPhase") as any,
+					safeLocalStorage.getItem("prevPhase") ?? "",
 				) as any;
 				if (Number.isNaN(phase)) {
 					phase = PHASE.PRESEASON;
@@ -826,12 +833,11 @@ const NewLeague = (props: View<"newLeague">) => {
 			type: "submit",
 		});
 
-		const settings = settingsOverride ?? state.settings;
-
 		// If no settingsOverride, then use difficulty from state, since user may have selected a new value
-		if (!settingsOverride) {
-			settings.difficulty = state.difficulty;
-		}
+		const settings = settingsOverride ?? {
+			...state.settings,
+			difficulty: state.difficulty,
+		};
 
 		const actualShuffleRosters = state.keptKeys.includes("players")
 			? settings.randomization === "shuffle"
@@ -864,7 +870,7 @@ const NewLeague = (props: View<"newLeague">) => {
 			} else if (state.customize === "legends") {
 				getLeagueOptions = {
 					type: "legends",
-					decade: state.legend as LegendKey,
+					decade: state.legend,
 				};
 			}
 
@@ -925,11 +931,10 @@ const NewLeague = (props: View<"newLeague">) => {
 				type: "error",
 			});
 			console.log(error);
-			logEvent({
+			showNotification({
 				type: "error",
 				text: error.message,
 				persistent: true,
-				saveToDb: false,
 			});
 		}
 	};
@@ -1085,13 +1090,27 @@ const NewLeague = (props: View<"newLeague">) => {
 		}
 	};
 
-	// This handles initial load
-	useEffect(() => {
+	const generateInitialCrossEraTeams = useEffectEvent(() => {
 		if (state.customize === "crossEra") {
 			generateCrossEraTeams();
 		}
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+	});
+
+	// This handles initial load
+	useEffect(() => {
+		generateInitialCrossEraTeams();
 	}, []);
+
+	// Start loading historical stats before the league is actually created, since it's a large file
+	const prefetchRealPlayerStats =
+		state.customize === "real" &&
+		state.settings.realStats !== "none" &&
+		state.keptKeys.includes("players");
+	useEffect(() => {
+		if (prefetchRealPlayerStats) {
+			void toWorker("main", "prefetchRealPlayerStats", undefined);
+		}
+	}, [prefetchRealPlayerStats]);
 
 	let pageTitle = title;
 	if (currentScreen === "teams") {
@@ -1145,7 +1164,7 @@ const NewLeague = (props: View<"newLeague">) => {
 		);
 	}
 
-	const createLeagueText = importing ? "Import League" : "Create League";
+	const createLeagueText = importing ? "Import league" : "Create league";
 
 	if (currentScreen === "settings") {
 		subPage = (
@@ -1218,7 +1237,7 @@ const NewLeague = (props: View<"newLeague">) => {
 		invalidSeasonPhaseMessage = `Sorry, I'm not allowed to share the results of the ${REAL_PLAYERS_INFO.MAX_SEASON} ${
 			REAL_PLAYERS_INFO.MAX_PHASE === PHASE.PRESEASON
 				? "season"
-				: (PHASE_TEXT as any)[REAL_PLAYERS_INFO.MAX_PHASE]
+				: PHASE_TEXT[REAL_PLAYERS_INFO.MAX_PHASE]
 		} yet.`;
 	}
 
@@ -1349,7 +1368,7 @@ const NewLeague = (props: View<"newLeague">) => {
 											]}
 											value2={state.phase}
 											values2={phases}
-											onNewValue2={(phase: any) => {
+											onNewValue2={(phase) => {
 												dispatch({
 													type: "setPhase",
 													phase,
@@ -1493,7 +1512,7 @@ const NewLeague = (props: View<"newLeague">) => {
 											disabled={disableWhileLoadingLeagueFile}
 											processing={showLoadingIndicator}
 											onClick={generateCrossEraTeams}
-											processingText="Selecting Teams"
+											processingText="Selecting teams"
 										>
 											Regenerate Historical Teams
 										</ActionButton>
@@ -1595,7 +1614,7 @@ const NewLeague = (props: View<"newLeague">) => {
 										setCurrentScreen("settings");
 									}}
 								>
-									Customize Settings
+									Customize settings
 								</button>
 							</div>
 

@@ -19,8 +19,12 @@ const UpcomingFreeAgents = ({
 }: View<"upcomingFreeAgents">) => {
 	useTitleBar({
 		title: "Upcoming Free Agents",
-		dropdownView: "upcoming_free_agents",
-		dropdownFields: { seasonsUpcoming: season },
+		dropdown: {
+			fields: [
+				{ key: "season", options: { type: "upcomingSeasons" }, value: season },
+			],
+			view: "upcomingFreeAgents",
+		},
 	});
 
 	const {
@@ -62,7 +66,7 @@ const UpcomingFreeAgents = ({
 	cols[6 + stats.length]!.title = "Your Team";
 	cols[7 + stats.length]!.title = "Current Team";
 
-	const rows: DataTableRow[] = players.map((p) => {
+	const rows: DataTableRow<"player">[] = players.map((p) => {
 		return {
 			key: p.pid,
 			metadata: {

@@ -922,6 +922,13 @@ class Play {
 				if (losing) {
 					state.overtimeState = "over";
 				}
+			} else if (event.type === "twoPointConversionDone" && !event.made) {
+				// Failed 2 point conversion while losing. Use event.t rather than state.o because possession may have changed during the attempt
+				const t2 = event.t === 0 ? 1 : 0;
+				const losing = state.pts[event.t] < state.pts[t2];
+				if (losing) {
+					state.overtimeState = "over";
+				}
 			}
 		}
 
@@ -1252,6 +1259,11 @@ class Play {
 						// No state changes for offsetting penalties
 						if (offsetStatus === "offset") {
 							state.isClockRunning = false;
+
+							// Same as a defensive penalty, the down is replayed even if time expired. Not if they were both after a change of possession, since then the down is not replayed.
+							if (timeExpiredAtEndOfHalf && state.numPossessionChanges === 0) {
+								state.playUntimedPossession = true;
+							}
 						} else {
 							this.updateState(state, penalty.event);
 

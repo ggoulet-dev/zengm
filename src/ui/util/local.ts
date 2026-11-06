@@ -48,7 +48,7 @@ if (showTemp === "true") {
 }
 
 const useLocalRaw = createWithEqualityFn<LocalStateWithActions>(
-	(set) => ({
+	(set, get) => ({
 		alwaysShowCountry: false,
 		budget: defaultGameAttributes.budget,
 		challengeNoRatings: false,
@@ -77,6 +77,7 @@ const useLocalRaw = createWithEqualityFn<LocalStateWithActions>(
 		minContract: defaultGameAttributes.minContract,
 		minPayroll: defaultGameAttributes.minPayroll,
 		neutralSite: defaultGameAttributes.neutralSite,
+		nextPhase: undefined,
 		numGames: defaultGameAttributes.numGames[0].value,
 		numPeriods: defaultGameAttributes.numPeriods,
 		numWatchColors: defaultGameAttributes.numWatchColors,
@@ -99,15 +100,12 @@ const useLocalRaw = createWithEqualityFn<LocalStateWithActions>(
 		userTid: 0,
 		userTids: [],
 		username: undefined,
+		workerBusy: false,
 		title: undefined,
 		hideNewWindow: false,
 		jumpTo: false,
 		jumpToSeason: undefined,
-		dropdownCustomOptions: undefined,
-		dropdownCustomURL: undefined,
-		dropdownView: undefined,
-		dropdownFields: {},
-		moreInfoAbbrev: undefined,
+		dropdown: undefined,
 		moreInfoSeason: undefined,
 		moreInfoTid: undefined,
 		stickyFooterAd: false,
@@ -161,6 +159,7 @@ const useLocalRaw = createWithEqualityFn<LocalStateWithActions>(
 					lid: undefined,
 					liveGameInProgress: false,
 					numPeriods: defaultGameAttributes.numPeriods,
+					nextPhase: undefined,
 					numWatchColors: defaultGameAttributes.numWatchColors,
 					phase: 0,
 					playMenuOptions: [],
@@ -211,7 +210,9 @@ const useLocalRaw = createWithEqualityFn<LocalStateWithActions>(
 
 							email = email.trim().toLowerCase();
 
-							let [username, domain] = email.split("@");
+							const parts = email.split("@");
+							let username = parts[0];
+							const domain = parts[1];
 
 							if (username !== undefined && domain === "gmail.com") {
 								// Remove + and everything after
@@ -269,10 +270,11 @@ const useLocalRaw = createWithEqualityFn<LocalStateWithActions>(
 
 				const updates: Partial<LocalStateUI> = {};
 
+				const state = get();
 				for (const key of gameAttributesSyncedToUi) {
 					if (
 						Object.hasOwn(gameAttributes, key) &&
-						updates[key] !== gameAttributes[key]
+						state[key] !== gameAttributes[key]
 					) {
 						// @ts-expect-error
 						updates[key] = gameAttributes[key];
@@ -282,6 +284,7 @@ const useLocalRaw = createWithEqualityFn<LocalStateWithActions>(
 
 				if (flagOverrides) {
 					updates.flagOverrides = flagOverrides;
+					update = true;
 				}
 
 				if (update) {
@@ -305,10 +308,9 @@ const useLocal = <Key extends keyof LocalStateUI>(keys: Key[]) => {
 	return useLocalRaw(selector);
 };
 
-// This assumes the actions object never changes!
-const useLocalActions = () => useLocalRaw((state) => state.actions);
-
 const local = useLocalRaw;
+
+// This assumes the actions object never changes!
 const localActions = local.getState().actions;
 
-export { local, localActions, useLocalActions, useLocal };
+export { local, localActions, useLocal };

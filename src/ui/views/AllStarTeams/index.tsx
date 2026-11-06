@@ -34,7 +34,7 @@ const PlayersTable = ({
 	players: View<"allStarTeams">["teams"][number];
 	remaining?: View<"allStarTeams">["remaining"];
 	season: number;
-	stats: string[];
+	stats: readonly string[];
 	userTids: number[];
 	usersTurn?: boolean;
 }) => {
@@ -69,7 +69,7 @@ const PlayersTable = ({
 		// Filter everything, because `players` might have empty slots too due to deleted players
 		.filter((p) => p !== undefined);
 
-	const rows: DataTableRow[] = playersAugmented
+	const rows: DataTableRow<"player">[] = playersAugmented
 		.filter((p) => {
 			if (!pidsRemove) {
 				return true;
@@ -240,10 +240,9 @@ const AllStars = ({
 
 	useTitleBar({
 		title: `All-Star ${type === "draft" ? "Draft" : "Teams"}`,
-		dropdownView: "all_star_draft",
-		dropdownFields: { seasons: season },
-		dropdownCustomURL: (fields) => {
-			return helpers.leagueUrl(["all_star", "teams", fields.seasons]);
+		dropdown: {
+			fields: [{ key: "season", options: { type: "seasons" }, value: season }],
+			view: "allStarTeams",
 		},
 	});
 

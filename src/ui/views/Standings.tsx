@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { dropdownOptions } from "../hooks/useDropdownOptions.tsx";
 import { type CSSProperties, Fragment } from "react";
 import { TeamLogoInline } from "../components/TeamLogoInline.tsx";
 import useTitleBar from "../hooks/useTitleBar.tsx";
@@ -9,7 +10,7 @@ import { TIEBREAKERS } from "../../common/constants.ts";
 import { MovOrDiff } from "../components/MovOrDiff.tsx";
 import { ResponsiveTableWrapper } from "../components/ResponsiveTableWrapper.tsx";
 import { getCol } from "../../common/getCol.ts";
-import { bySport, isSport } from "../../common/sportFunctions.ts";
+import { bySport } from "../../common/sportFunctions.ts";
 import { useLocal } from "../util/local.ts";
 
 type StandingsTeam =
@@ -158,7 +159,7 @@ const GroupStandingsRow = ({
 			<td>
 				<MovOrDiff
 					stats={
-						isSport("basketball")
+						__SPORT === "basketball"
 							? {
 									pts: t.stats.pts * t.stats.gp,
 									oppPts: t.stats.oppPts * t.stats.gp,
@@ -166,7 +167,7 @@ const GroupStandingsRow = ({
 								}
 							: t.stats
 					}
-					type={isSport("basketball") ? "mov" : "diff"}
+					type={__SPORT === "basketball" ? "mov" : "diff"}
 				/>
 			</td>
 			<td>{t.seasonAttrs.streak}</td>
@@ -425,10 +426,12 @@ const Standings = ({
 		title: "Standings",
 		jumpTo: true,
 		jumpToSeason: season,
-		dropdownView: "standings",
-		dropdownFields: {
-			seasons: season,
-			standingsType: type,
+		dropdown: {
+			fields: [
+				{ key: "season", options: { type: "seasons" }, value: season },
+				{ key: "type", options: dropdownOptions.standingsType, value: type },
+			],
+			view: "standings",
 		},
 	});
 	const { userTid } = useLocal(["userTid"]);

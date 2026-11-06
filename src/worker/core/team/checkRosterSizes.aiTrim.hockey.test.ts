@@ -75,7 +75,7 @@ const setup = async (counts: Record<string, [number, number]>) => {
 	});
 };
 
-const getRoster = async (tid: number) =>
+const getRoster = (tid: number) =>
 	idb.cache.players.indexGetAll("playersByTid", tid);
 
 const countByPos = (players: { ratings: { pos: string }[] }[]) => {

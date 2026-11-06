@@ -2,8 +2,8 @@ import { PLAYER } from "../../../common/constants.ts";
 import { player } from "../index.ts";
 import { g } from "../../util/index.ts";
 import type { PlayerWithoutKey } from "../../../common/types.ts";
-import { bySport, isSport } from "../../../common/sportFunctions.ts";
-import { minBy } from "../../../common/utils.ts";
+import { bySport } from "../../../common/sportFunctions.ts";
+import { minBy, assertDefined } from "../../../common/utils.ts";
 import { randInt, shuffle, uniform } from "../../../common/random.ts";
 import { defaultGameAttributes } from "../../../common/defaultGameAttributes.ts";
 
@@ -100,7 +100,7 @@ const genPlayersWithoutSaving = async (
 	}
 
 	let baseAge = draftAges[0] - (draftYear - g.get("season"));
-	if (isSport("football")) {
+	if (__SPORT === "football") {
 		// See below comment about FBGM
 		baseAge -= 2;
 	}
@@ -132,7 +132,7 @@ const genPlayersWithoutSaving = async (
 	// FBGM was originally written to assume players were generated at 19 and developed for two seasons before declaring.
 	// If `draftAges` existed when FBGM was written, it would not make sense to do that. Doing something about that now
 	// is difficult, so we want to keep developing prospects for 2 seasons currently.
-	if (isSport("football")) {
+	if (__SPORT === "football") {
 		for (let i = 0; i < 2; i++) {
 			for (const p of remaining) {
 				await developOneSeason(p);
@@ -169,7 +169,7 @@ const genPlayersWithoutSaving = async (
 	}
 
 	if (existingPlayers.length === 0) {
-		if (isSport("hockey")) {
+		if (__SPORT === "hockey") {
 			// Deepen the top of the draft. enteringDraft now holds the whole class;
 			// the real draft order is decided later by team value (which tracks pot),
 			// so boosting the highest-pot prospects shapes who goes near the top. A
@@ -206,9 +206,7 @@ const genPlayersWithoutSaving = async (
 			for (let i = 0; i < numSpecialPlayerChances; i++) {
 				if (Math.random() < 1 / numSpecialPlayerChances) {
 					const p = enteringDraft[i];
-					if (!p) {
-						throw new Error("Should never happen");
-					}
+					assertDefined(p);
 					player.bonus(p);
 					await player.develop(p, 0); // Recalculate ovr/pot
 				}
@@ -222,9 +220,7 @@ const genPlayersWithoutSaving = async (
 			[...existingPlayers, ...enteringDraft],
 			(p) => p.ratings[0].ovr,
 		);
-		if (!worstPlayer) {
-			throw new Error("Should never happen");
-		}
+		assertDefined(worstPlayer);
 
 		let numPlayersToNerf;
 		if (forceScrubs) {
@@ -244,9 +240,7 @@ const genPlayersWithoutSaving = async (
 		shuffle(enteringDraft);
 		for (let i = 0; i < numPlayersToNerf; i++) {
 			const p = enteringDraft[i];
-			if (!p) {
-				throw new Error("Should never happen");
-			}
+			assertDefined(p);
 			const ovrDiff = p.ratings[0].ovr - worstPlayer.ratings[0].ovr;
 			if (ovrDiff > 0) {
 				player.bonus(p, -ovrDiff / 2);

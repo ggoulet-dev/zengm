@@ -4,7 +4,6 @@ import getBest from "./getBest.ts";
 import { idb } from "../../db/index.ts";
 import { g, local } from "../../util/index.ts";
 import { orderBy } from "../../../common/utils.ts";
-import { isSport } from "../../../common/sportFunctions.ts";
 import { shuffle } from "../../../common/random.ts";
 import { getRfaRightsTid, RFA_AI_RESIGN_PROB_PER_DAY } from "./rfa.hockey.ts";
 import { ValueChangeCalculator } from "../team/ValueChangeCalculator.ts";
@@ -54,7 +53,7 @@ const autoSign = async () => {
 	// a team is rebuilding or contending. Falls back to the old flat behavior if team valuation data
 	// isn't available for some reason.
 	let contentionPhases: Record<number, ContentionPhase | undefined> | undefined;
-	if (isSport("hockey")) {
+	if (__SPORT === "hockey") {
 		try {
 			const valueChangeCalculator = new ValueChangeCalculator();
 			contentionPhases = {};
@@ -108,7 +107,7 @@ const autoSign = async () => {
 		const contentionPhase = contentionPhases?.[t.tid];
 
 		let probSkip;
-		if (isSport("basketball")) {
+		if (__SPORT === "basketball") {
 			probSkip = t.strategy === "rebuilding" ? 0.9 : 0.75;
 		} else if (contentionPhase) {
 			probSkip = HOCKEY_FA_PROB_SKIP[contentionPhase];

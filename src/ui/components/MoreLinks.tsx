@@ -6,20 +6,19 @@ import {
 import type { DraftType, PlayerStatType } from "../../common/types.ts";
 import { helpers } from "../util/helpers.ts";
 import { useLocal } from "../util/local.ts";
-import { bySport, isSport } from "../../common/sportFunctions.ts";
+import { bySport } from "../../common/sportFunctions.ts";
+import type { LeagueUrlParts } from "../router/types.ts";
 
 export const MoreLinks = (
 	props: (
 		| {
 				type: "team";
-				abbrev: string;
 				tid: number;
 				season?: number;
 		  }
 		| {
 				type: "draft";
 				draftType: DraftType | "dummy" | undefined;
-				abbrev?: string;
 				tid?: number;
 				season?: number;
 		  }
@@ -74,60 +73,49 @@ export const MoreLinks = (
 	const { godMode, season: currentSeason } = useLocal(["godMode", "season"]);
 
 	let links: {
-		url: (string | number | undefined)[] | string;
+		url: string | Readonly<LeagueUrlParts>;
 		name: string;
 		className?: string;
 	}[];
 	if (props.type === "team") {
-		const { abbrev, season, tid } = props;
+		const { season, tid } = props;
+		const team = helpers.getTeamUrlPart(tid);
 
 		links = [
 			{
-				url:
-					season !== undefined
-						? ["roster", `${abbrev}_${tid}`, season]
-						: ["roster", `${abbrev}_${tid}`],
+				url: ["roster", team, season],
 				name: "Roster",
 			},
 			{
-				url: ["team_finances", `${abbrev}_${tid}`],
+				url: ["team_finances", team],
 				name: "Finances",
 			},
 			{
-				url:
-					season !== undefined
-						? ["game_log", `${abbrev}_${tid}`, season]
-						: ["game_log", `${abbrev}_${tid}`],
+				url: ["game_log", team, season],
 				name: "Game Log",
 			},
-			{ url: ["draft_picks", `${abbrev}_${tid}`], name: "Draft Picks" },
+			{ url: ["draft_picks", team], name: "Draft Picks" },
 			{
-				url: ["team_history", `${abbrev}_${tid}`],
+				url: ["team_history", team],
 				name: "History",
 			},
 			{
 				url:
 					season !== undefined && season !== currentSeason
-						? ["head2head", `${abbrev}_${tid}`, season]
-						: ["head2head", `${abbrev}_${tid}`],
+						? ["head2head", team, season]
+						: ["head2head", team],
 				name: "Head-to-Head",
 			},
 			{
-				url: ["schedule", `${abbrev}_${tid}`],
+				url: ["schedule", team],
 				name: "Schedule",
 			},
 			{
-				url:
-					season !== undefined
-						? ["transactions", `${abbrev}_${tid}`, season]
-						: ["transactions", `${abbrev}_${tid}`],
+				url: ["transactions", team, season],
 				name: "Transactions",
 			},
 			{
-				url:
-					season !== undefined
-						? ["news", `${abbrev}_${tid}`, season]
-						: ["news", `${abbrev}_${tid}`],
+				url: ["news", team, season],
 				name: "News Feed",
 			},
 		];
@@ -140,18 +128,18 @@ export const MoreLinks = (
 				hockey: true,
 			})
 		) {
-			if (isSport("baseball")) {
+			if (__SPORT === "baseball") {
 				links.unshift(
 					{
-						url: ["depth", "L", `${abbrev}_${tid}`],
+						url: ["depth", "L", team],
 						name: "Batting Order",
 					},
 					{
-						url: ["depth", "D", `${abbrev}_${tid}`],
+						url: ["depth", "D", team],
 						name: "Defense",
 					},
 					{
-						url: ["depth", "P", `${abbrev}_${tid}`],
+						url: ["depth", "P", team],
 						name: "Pitching",
 					},
 				);
@@ -165,7 +153,7 @@ export const MoreLinks = (
 							football: "QB",
 							hockey: "F",
 						}),
-						`${abbrev}_${tid}`,
+						team,
 					],
 					name: bySport({
 						baseball: "",
@@ -181,7 +169,7 @@ export const MoreLinks = (
 			links.push({
 				url: [
 					"player_stats",
-					`${abbrev}_${tid}`,
+					team,
 					"career",
 					bySport({
 						baseball: "batting",
@@ -194,7 +182,8 @@ export const MoreLinks = (
 			});
 		}
 	} else if (props.type === "draft") {
-		const { abbrev, draftType, season, tid } = props;
+		const { draftType, season, tid } = props;
+		const team = tid === undefined ? undefined : helpers.getTeamUrlPart(tid);
 
 		links = [
 			// { url: ["draft"], name: "Draft", },
@@ -204,30 +193,25 @@ export const MoreLinks = (
 					draftType === "freeAgents" ? "Upcoming Prospects" : "Draft Scouting",
 			},
 			{
-				url:
-					abbrev !== undefined && tid !== undefined
-						? ["draft_picks", `${abbrev}_${tid}`]
-						: ["draft_picks"],
+				url: team === undefined ? ["draft_picks"] : ["draft_picks", team],
 				name: "Draft Picks",
 			},
 			{
-				url:
-					season !== undefined ? ["draft_lottery", season] : ["draft_lottery"],
+				url: ["draft_lottery", season],
 				name: NO_LOTTERY_DRAFT_TYPES.has(draftType as any)
 					? "Draft Order"
 					: "Draft Lottery",
 			},
 			{
-				url:
-					season !== undefined ? ["draft_history", season] : ["draft_history"],
+				url: ["draft_history", season],
 				name:
 					draftType === "freeAgents" ? "Prospects History" : "Draft History",
 			},
 			{
 				url:
-					abbrev !== undefined && tid !== undefined
-						? ["draft_team_history", `${abbrev}_${tid}`]
-						: ["draft_team_history"],
+					team === undefined
+						? ["draft_team_history"]
+						: ["draft_team_history", team],
 				name: "Team History",
 			},
 			{
@@ -235,19 +219,27 @@ export const MoreLinks = (
 				name: "Draft Pick Notes",
 			},
 		];
-	} else if (props.type == "awards") {
+	} else if (props.type === "awards") {
 		const { season } = props;
 
-		links = godMode
-			? [
-					{
-						url:
-							season == undefined ? ["edit_awards"] : ["edit_awards", season],
-						name: "Edit Awards",
-						className: "god-mode",
-					},
-				]
-			: [];
+		links = [
+			{
+				url: ["award_races", season],
+				name: "Award Races",
+			},
+			{
+				url: ["award_settings"],
+				name: "Award Settings",
+			},
+		];
+
+		if (godMode) {
+			links.push({
+				url: ["edit_award_winners", season],
+				name: "Edit Award Winners",
+				className: "god-mode",
+			});
+		}
 	} else if (props.type === "playerRatings") {
 		const { season } = props;
 
@@ -265,17 +257,14 @@ export const MoreLinks = (
 		const { season, statType } = props;
 		links = [
 			{
-				url:
-					season !== undefined
-						? ["player_stat_dists", season]
-						: ["player_stat_dists"],
+				url: ["player_stat_dists", season],
 				name: "Stat Distributions",
 			},
 		];
 
 		if (season === undefined || page !== "player_stats") {
 			links.unshift({
-				url: season !== undefined ? ["player_stats", season] : ["player_stats"],
+				url: ["player_stats", season],
 				name: page === "player_stats" ? "Per Game" : "Main Stats",
 			});
 		} else {
@@ -284,7 +273,9 @@ export const MoreLinks = (
 					"player_stats",
 					"all",
 					"career",
-					isSport("basketball") || statType === undefined ? "totals" : statType,
+					__SPORT === "basketball" || statType === undefined
+						? "totals"
+						: statType,
 				],
 				name: "Career Totals",
 			});
@@ -332,7 +323,12 @@ export const MoreLinks = (
 		links = [
 			{ url: ["import_players"], name: "Import Players" },
 			...(REAL_PLAYERS_INFO
-				? [{ url: ["import_players_real"], name: "Import Real Players" }]
+				? [
+						{
+							url: ["import_players_real"] as const,
+							name: "Import Real Players",
+						},
+					]
 				: []),
 			{ url: ["export_players"], name: "Export Players" },
 			{ url: ["export_league"], name: "Export League" },

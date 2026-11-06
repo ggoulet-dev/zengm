@@ -5,7 +5,6 @@ import {
 	CLAUSE_TIER_PCT,
 	CLAUSE_WAIVE_PREMIUM,
 } from "../../../common/constants.hockey.ts";
-import { isSport } from "../../../common/sportFunctions.ts";
 import { uniformSeed } from "../../../common/random.ts";
 import { idb } from "../../db/index.ts";
 import { g, helpers } from "../../util/index.ts";
@@ -21,7 +20,7 @@ import type {
 } from "../../../common/types.ts";
 
 export const clausesEnabled = () =>
-	isSport("hockey") && g.get("contractClauses");
+	__SPORT === "hockey" && g.get("contractClauses");
 
 type PlayerLean = Pick<
 	Player,

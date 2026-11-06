@@ -6,7 +6,7 @@ import loadGameAttributes from "./loadGameAttributes.ts";
 
 beforeEach(async () => {
 	resetG();
-	await resetCache();
+	await resetCache({});
 });
 
 test("a league saved before clauses existed loads with them off", async () => {

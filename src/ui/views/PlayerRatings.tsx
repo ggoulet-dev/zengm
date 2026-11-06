@@ -15,17 +15,31 @@ import { bySport } from "../../common/sportFunctions.ts";
 import { useLocal } from "../util/local.ts";
 
 const PlayerRatings = ({
-	abbrev,
 	players,
 	ratings,
 	season,
+	team,
 }: View<"playerRatings">) => {
 	useTitleBar({
 		title: "Player Ratings",
 		jumpTo: true,
 		jumpToSeason: season,
-		dropdownView: "player_ratings",
-		dropdownFields: { teamsAndAllWatchPlayoffs: abbrev, seasons: season },
+		dropdown: {
+			fields: [
+				{
+					key: "team",
+					options: {
+						type: "teams",
+						all: true,
+						remainingPlayoffTeams: true,
+						watch: true,
+					},
+					value: team,
+				},
+				{ key: "season", options: { type: "seasons" }, value: season },
+			],
+			view: "playerRatings",
+		},
 	});
 
 	const {
@@ -63,10 +77,10 @@ const PlayerRatings = ({
 		...ovrsPotsColNames,
 	]);
 
-	const rows: DataTableRow[] = players.map((p) => {
+	const rows: DataTableRow<"player">[] = players.map((p) => {
 		const showRatings = !challengeNoRatings || p.tid === PLAYER.RETIRED;
 
-		const ovrsPotsRatings: string[] = [];
+		const ovrsPotsRatings: (number | null)[] = [];
 		if (
 			bySport({
 				baseball: true,
@@ -75,8 +89,9 @@ const PlayerRatings = ({
 				hockey: true,
 			})
 		) {
-			for (const pos of POSITIONS) {
-				for (const type of ["ovrs", "pots"]) {
+			// In these sports, POSITIONS are the keys of ovrs/pots
+			for (const pos of POSITIONS as (keyof typeof p.ratings.ovrs)[]) {
+				for (const type of ["ovrs", "pots"] as const) {
 					ovrsPotsRatings.push(showRatings ? p.ratings[type][pos] : null);
 				}
 			}

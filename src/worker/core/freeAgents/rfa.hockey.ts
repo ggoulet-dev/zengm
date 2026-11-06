@@ -1,4 +1,3 @@
-import { isSport } from "../../../common/sportFunctions.ts";
 import { g, helpers } from "../../util/index.ts";
 import { last } from "../../../common/utils.ts";
 import type { Player, PlayerWithoutKey } from "../../../common/types.ts";
@@ -21,7 +20,7 @@ export const RFA_OFFER_SHEET_PREMIUM = 1.2;
 // every RFA is signed before the season (1 - 0.85^30 ≈ 99.2% over 30 days).
 export const RFA_AI_RESIGN_PROB_PER_DAY = 0.15;
 
-export const rfaEnabled = () => isSport("hockey") && g.get("rfa");
+export const rfaEnabled = () => __SPORT === "hockey" && g.get("rfa");
 
 type PlayerLean = Pick<
 	Player,
@@ -40,7 +39,10 @@ export const countAccruedSeasons = (p: PlayerLean) => {
 		if (row.playoffs) {
 			continue;
 		}
-		gpBySeason.set(row.season, (gpBySeason.get(row.season) ?? 0) + row.gp);
+		gpBySeason.set(
+			row.season,
+			(gpBySeason.get(row.season) ?? 0) + (row.gp ?? 0),
+		);
 	}
 
 	let accrued = 0;

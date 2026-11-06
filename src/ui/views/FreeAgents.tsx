@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { dropdownOptions } from "../hooks/useDropdownOptions.tsx";
 import { PHASE, PHASE_TEXT } from "../../common/constants.ts";
 import { DataTable } from "../components/DataTable/index.tsx";
 import { MoreLinks } from "../components/MoreLinks.tsx";
@@ -45,22 +46,22 @@ const useSeasonsFreeAgents = () => {
 		minFreeAgencySeason,
 		maxFreeAgencySeason + 1,
 	).map((freeAgencySeason) => {
-		let value;
+		let label;
 		if (freeAgencySeason >= -10 && freeAgencySeason < 10) {
-			value = `${freeAgencySeason}-${freeAgencySeason + 1}`;
+			label = `${freeAgencySeason}-${freeAgencySeason + 1}`;
 		} else {
-			value = `${freeAgencySeason}-${String((freeAgencySeason + 1) % 100).padStart(2)}`;
+			label = `${freeAgencySeason}-${String((freeAgencySeason + 1) % 100).padStart(2)}`;
 		}
 
 		return {
 			key: freeAgencySeason,
-			value,
+			label,
 		};
 	});
 
 	options.push({
 		key: "current",
-		value: "Current",
+		label: "Current",
 	});
 
 	options.reverse();
@@ -122,10 +123,17 @@ const FreeAgents = ({
 
 	useTitleBar({
 		title: "Free Agents",
-		dropdownView: "free_agents",
-		dropdownFields: { typeFreeAgents: type, seasonsFreeAgents: season },
-		dropdownCustomOptions: {
-			seasonsFreeAgents,
+		dropdown: {
+			fields: [
+				{ key: "type", options: dropdownOptions.typeFreeAgents, value: type },
+				{
+					key: "season",
+					options: seasonsFreeAgents,
+					value: season,
+					buttons: "reverse",
+				},
+			],
+			view: "freeAgents",
 		},
 	});
 
@@ -241,7 +249,7 @@ const FreeAgents = ({
 		freeAgencySeason +
 		(season === "current" && phase < PHASE.FREE_AGENCY ? 1 : 0);
 
-	const rows: DataTableRow[] = players.map((p) => {
+	const rows: DataTableRow<"player">[] = players.map((p) => {
 		return {
 			key: p.pid,
 			metadata: {
@@ -297,24 +305,28 @@ const FreeAgents = ({
 						]
 					: []),
 				p.freeAgentType === "available"
-					? {
-							value: (
-								<NegotiateButtons
-									canGoOverCap={salaryCapType === "none"}
-									capSpace={capSpace}
-									disabled={gameSimInProgress}
-									minContract={minContract}
-									onNegotiate={async () => {
-										await negotiationModal.negotiate(p.pid);
-									}}
-									spectator={spectator}
-									p={p}
-									willingToNegotiate={p.mood.user.willing}
-								/>
-							),
-							classNames: "d-flex align-items-center gap-2",
-							searchValue: p.mood.user.willing ? "Negotiate Sign" : "Refuses!",
-						}
+					? spectator
+						? null
+						: {
+								value: (
+									<NegotiateButtons
+										canGoOverCap={salaryCapType === "none"}
+										capSpace={capSpace}
+										disabled={gameSimInProgress}
+										minContract={minContract}
+										onNegotiate={async () => {
+											await negotiationModal.negotiate(p.pid);
+										}}
+										spectator={spectator}
+										p={p}
+										willingToNegotiate={p.mood.user.willing}
+									/>
+								),
+								classNames: "d-flex align-items-center gap-2",
+								searchValue: p.mood.user.willing
+									? "Negotiate Sign"
+									: "Refuses!",
+							}
 					: signedFreeAgentWrapped(
 							p.freeAgentTransaction,
 							freeAgencySeason,

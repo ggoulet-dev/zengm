@@ -2,7 +2,7 @@ import { Modal } from "./Modal.tsx";
 import clsx from "clsx";
 import { OverlayTrigger, Tooltip } from "react-bootstrap";
 import { helpers } from "../util/helpers.ts";
-import { logEvent } from "../util/logEvent.ts";
+import { showNotification } from "../util/showNotification.ts";
 import { toWorker } from "../util/toWorker.ts";
 import { useLocal } from "../util/local.ts";
 import { HelpPopover } from "../components/HelpPopover.tsx";
@@ -12,6 +12,7 @@ import { PlayerPicture } from "../components/PlayerPicture.tsx";
 import { useRef, useState } from "react";
 import type api from "../../worker/api/index.ts";
 import type { ContractClause } from "../../common/types.ts";
+import { showSignUndo } from "./NegotiateButtons.tsx";
 
 type NegotaitionModalProps = Exclude<
 	Awaited<ReturnType<typeof api.main.getNegotiationProps>>,
@@ -19,14 +20,14 @@ type NegotaitionModalProps = Exclude<
 >;
 
 const SignButton = ({
-	pid,
+	p,
 	amount,
 	exp,
 	clause,
 	disabledReason,
 	onSuccess,
 }: {
-	pid: number;
+	p: { name: string; pid: number };
 	amount: number;
 	exp: number;
 	clause?: ContractClause;
@@ -38,29 +39,28 @@ const SignButton = ({
 			className={`btn ${disabledReason !== undefined ? "btn-secondary" : "btn-success"}`}
 			disabled={disabledReason !== undefined}
 			onClick={async () => {
-				const errorMessage = await toWorker(
-					"main",
-					"acceptContractNegotiation",
-					{
-						pid,
-						amount: Math.round(amount * 1000),
-						exp,
-						clause,
-					},
-				);
-				if (errorMessage !== undefined) {
-					logEvent({
+				const response = await toWorker("main", "acceptContractNegotiation", {
+					pid: p.pid,
+					amount: Math.round(amount * 1000),
+					exp,
+					clause,
+				});
+				if (typeof response === "string") {
+					showNotification({
 						type: "error",
-						text: errorMessage,
-						saveToDb: false,
+						text: response,
 					});
 				} else {
 					onSuccess();
+					showSignUndo({
+						name: p.name,
+						undoKey: response,
+					});
 				}
 			}}
 		>
 			Sign
-			<span className="d-none d-sm-inline"> Contract</span>
+			<span className="d-none d-sm-inline"> contract</span>
 		</button>
 	);
 
@@ -243,7 +243,7 @@ const Negotiation = ({
 							</div>
 
 							<SignButton
-								pid={p.pid}
+								p={p}
 								amount={amount}
 								exp={contract.exp}
 								clause={noClause ? undefined : contract.clause}
@@ -338,10 +338,9 @@ export const useNegotiaionModal = () => {
 			}
 
 			if (typeof newProps === "string") {
-				logEvent({
+				showNotification({
 					type: "error",
 					text: newProps,
-					saveToDb: false,
 				});
 			} else {
 				setState({
