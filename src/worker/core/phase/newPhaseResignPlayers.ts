@@ -10,6 +10,10 @@ import {
 import { idb } from "../../db/index.ts";
 import { g, helpers, local, logEvent } from "../../util/index.ts";
 import type { Conditions, PhaseReturn } from "../../../common/types.ts";
+import {
+	getContractDemand,
+	getContractSummaryOrThrow,
+} from "../contract/index.ts";
 import { last, orderBy } from "../../../common/utils.ts";
 import { getNumPlayersTradedAwayNormalizedAll } from "../player/getNumPlayersTradedAwayNormalized.ts";
 import { bySport } from "../../../common/sportFunctions.ts";
@@ -61,7 +65,11 @@ const newPhaseResignPlayers = async (
 		await getNumPlayersTradedAwayNormalizedAll();
 	const playersToMakeFreeAgents = [...existingFreeAgents, ...undraftedPlayers];
 	for (const p of playersToMakeFreeAgents) {
-		player.addToFreeAgents(p, numPlayersTradedAwayNormalized);
+		player.addToFreeAgents(
+			p,
+			numPlayersTradedAwayNormalized,
+			"noContractToEnd",
+		);
 	}
 	await idb.cache.players.putAll(playersToMakeFreeAgents);
 
@@ -95,7 +103,7 @@ const newPhaseResignPlayers = async (
 
 		for (const p of players) {
 			// Only expiring contracts and hard cap rookies!
-			if (p.contract.exp <= g.get("season")) {
+			if (getContractSummaryOrThrow(p).exp <= g.get("season")) {
 				continue;
 			}
 
@@ -115,16 +123,13 @@ const newPhaseResignPlayers = async (
 
 	if (g.get("salaryCapType") === "hard") {
 		for (let tid = 0; tid < g.get("numTeams"); tid++) {
-			const payroll = await team.getPayroll(tid);
-			const expiringPayroll = players
-				.filter((p) => p.tid === tid && p.contract.exp <= g.get("season"))
-				.reduce((total, p) => total + p.contract.amount, 0);
-			payrollsByTid.set(tid, payroll - expiringPayroll);
+			// Payroll for next season, so it doesn't include expiring contracts or unsigned draft picks. Explicit season because the phase isn't updated to RESIGN_PLAYERS until after this function, so the default payroll season would still be this season.
+			payrollsByTid.set(tid, await team.getPayroll(tid, g.get("season") + 1));
 		}
 	}
 
 	const expiringPids = orderBy(
-		players.filter((p) => p.contract.exp <= g.get("season")),
+		players.filter((p) => getContractSummaryOrThrow(p).exp <= g.get("season")),
 		[
 			"tid",
 			(p) => {
@@ -134,17 +139,6 @@ const newPhaseResignPlayers = async (
 		],
 		["asc", "desc", "desc"],
 	).map((p) => p.pid);
-
-	const expiredRookieContractPids = new Set(
-		players
-			.filter(
-				(p) =>
-					p.contract.exp <= g.get("season") &&
-					p.contract.rookie &&
-					p.draft.year < g.get("season"),
-			)
-			.map((p) => p.pid),
-	);
 
 	await freeAgents.normalizeContractDemands({
 		type: "includeExpiringContracts",
@@ -160,9 +154,7 @@ const newPhaseResignPlayers = async (
 			continue;
 		}
 
-		if (expiredRookieContractPids.has(p.pid)) {
-			p.contract.rookieResign = true;
-		}
+		const contractDemand = getContractDemand(p);
 
 		// Hockey RFA: a rostered player should never carry rights; clear any stale value before deciding anew below
 		delete p.rfaTid;
@@ -170,15 +162,15 @@ const newPhaseResignPlayers = async (
 		const draftPick = p.draft.year === g.get("season");
 
 		if (draftPick && !g.get("draftPickAutoContract")) {
-			p.contract.amount /= 2;
+			contractDemand.amount /= 2;
 
-			if (p.contract.amount < g.get("minContract")) {
-				p.contract.amount = g.get("minContract");
+			if (contractDemand.amount < g.get("minContract")) {
+				contractDemand.amount = g.get("minContract");
 			} else {
-				p.contract.amount = helpers.roundContract(p.contract.amount);
+				contractDemand.amount = helpers.roundContract(contractDemand.amount);
 			}
 
-			p.contract.rookie = true;
+			contractDemand.rookie = true;
 		}
 
 		if (
@@ -198,7 +190,11 @@ const newPhaseResignPlayers = async (
 				tenderQualifyingOffer(p, tid);
 			}
 
-			player.addToFreeAgents(p, numPlayersTradedAwayNormalized);
+			player.addToFreeAgents(
+				p,
+				numPlayersTradedAwayNormalized,
+				"noContractToEnd",
+			);
 
 			await idb.cache.players.put(p);
 			const info = await contractNegotiation.create(p.pid, true, tid);
@@ -220,7 +216,7 @@ const newPhaseResignPlayers = async (
 			let reSignPlayer = true;
 
 			const contract = {
-				...p.contract,
+				...contractDemand,
 			};
 			const payroll = payrollsByTid.get(p.tid);
 
@@ -284,7 +280,7 @@ const newPhaseResignPlayers = async (
 					}
 
 					if (payroll !== undefined) {
-						payrollsByTid.set(p.tid, p.contract.amount + payroll);
+						payrollsByTid.set(p.tid, getContractDemand(p).amount + payroll);
 					}
 				}
 
@@ -294,7 +290,7 @@ const newPhaseResignPlayers = async (
 
 			if (reSignPlayer) {
 				const mood = await player.moodInfo(p, p.tid, {
-					contractAmount: p.contract.amount,
+					contractAmount: contractDemand.amount,
 				});
 
 				// Player must be willing to sign (includes draft picks and first year after expansion, from moodInfo)
@@ -337,7 +333,7 @@ const newPhaseResignPlayers = async (
 						}
 
 						// Need to recompute team value stuff now that a player was signed
-						await valueChangeCalculator.invalidateCache({
+						valueChangeCalculator.invalidateCache({
 							teams: [p.tid],
 						});
 					} else {
@@ -348,18 +344,17 @@ const newPhaseResignPlayers = async (
 
 			if (!reSignPlayer) {
 				const tidLeft = p.tid;
-				player.addToFreeAgents(p, numPlayersTradedAwayNormalized);
+				player.addToFreeAgents(
+					p,
+					numPlayersTradedAwayNormalized,
+					"noContractToEnd",
+				);
 				// Hockey: the lineup cache feeds the trade fit
 				if (__SPORT === "hockey") {
 					valueChangeCalculator.invalidateCache({
 						teams: [tidLeft],
 					});
 				}
-			}
-
-			// Delete rookieResign for AI players, since we're done re-signing them. Leave it for user players.
-			if (expiredRookieContractPids.has(pid) || p.contract.rookieResign) {
-				delete p.contract.rookieResign;
 			}
 
 			await idb.cache.players.put(p);

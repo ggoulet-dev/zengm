@@ -4,6 +4,8 @@ import { DEFAULT_LEVEL } from "../../../common/budgetLevels.ts";
 import { g, helpers } from "../../util/index.ts";
 import { idb } from "../../db/index.ts";
 import { resetCache, resetG } from "../../../test/helpers.ts";
+import { getCurrentContract } from "../../../common/contracts.ts";
+import { contractToSummary } from "../contract/index.ts";
 import { player, team } from "../index.ts";
 import { resolveOfferSheet } from "./offerSheet.hockey.ts";
 
@@ -44,14 +46,14 @@ beforeAll(async () => {
 	await player.develop(rfa, 6, false, DEFAULT_LEVEL);
 	rfa.born.year = SEASON - 22;
 	rfa.rfaTid = 0;
-	rfa.contract.amount = 4000;
-	rfa.contract.exp = SEASON;
+	rfa.contractDemand!.amount = 4000;
+	rfa.contractDemand!.exp = SEASON;
 
 	// An expensive veteran pushing team 0 over the hard cap, so it cannot match
 	const veteran = player.generate(0, 30, SEASON - 10, true, DEFAULT_LEVEL);
 	await player.develop(veteran, 12, false, DEFAULT_LEVEL);
-	veteran.contract.amount = 79000;
-	veteran.contract.exp = SEASON + 2;
+	veteran.contractDemand!.amount = 79000;
+	veteran.contractDemand!.exp = SEASON + 2;
 
 	await resetCache({
 		players: [rfa, veteran],
@@ -105,7 +107,7 @@ test("offer sheet the rights team cannot match transfers compensation picks and 
 	assert.strictEqual(result, "signed");
 	assert.strictEqual(p.tid, 1);
 	assert.strictEqual(p.rfaTid, undefined);
-	assert.strictEqual(p.contract.amount, 5000);
+	assert.strictEqual(contractToSummary(getCurrentContract(p)!).amount, 5000);
 
 	// Team 1's own 1st and 3rd went to team 0; the acquired pick did not move
 	const dp1 = await idb.cache.draftPicks.get(1);

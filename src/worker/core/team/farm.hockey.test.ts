@@ -41,9 +41,17 @@ const makeP = ({
 			})),
 		],
 		injury: { type: "Healthy", gamesRemaining },
-		contract: { amount: 1000, exp: 2030 },
+		tid: 0,
+		contracts: [contract()],
 		ratings: [{ pos: "C" }],
 	}) as any;
+
+const contract = () => ({
+	type: "freeAgent" as const,
+	start: 2026,
+	amounts: [1000, 1000, 1000, 1000, 1000],
+	payments: [],
+});
 
 beforeEach(() => {
 	resetG();
@@ -106,7 +114,7 @@ describe("canSendDown", () => {
 	test("an active no-movement clause blocks it, a dormant one doesn't", () => {
 		const withClause = (age: number) => ({
 			...makeP({ age }),
-			contract: { amount: 1000, exp: 2030, clause: "NMC" as const },
+			contracts: [{ ...contract(), clause: "NMC" as const }],
 		});
 
 		assert.strictEqual(canSendDown(withClause(28)), false);

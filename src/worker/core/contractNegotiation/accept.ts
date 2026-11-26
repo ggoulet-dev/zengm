@@ -5,8 +5,8 @@ import { g, helpers, toUI } from "../../util/index.ts";
 import type {
 	Conditions,
 	ContractClause,
+	FlatContractInfo,
 	Negotiation,
-	PlayerContract,
 } from "../../../common/types.ts";
 import { PHASE, PLAYER } from "../../../common/constants.ts";
 import { CLAUSE_MIN_YEARS } from "../../../common/constants.hockey.ts";
@@ -22,6 +22,7 @@ import {
 	resolveOfferSheet,
 } from "../freeAgents/offerSheet.hockey.ts";
 import { actualPhase } from "../../util/actualPhase.ts";
+import { getContractDemand } from "../contract/index.ts";
 
 /**
  * Accept the player's offer.
@@ -88,14 +89,17 @@ const accept = async <
 	}
 
 	// Only the clause he asks for can be included; leaving it out is the premium option
-	if (clauseInput !== undefined && clauseInput !== p.contract.clause) {
+	if (
+		clauseInput !== undefined &&
+		clauseInput !== getContractDemand(p).clause
+	) {
 		return "Invalid contract clause.";
 	}
 
 	// Short contracts and leagues without clauses never carry one
 	const clauseApplies =
 		clausesEnabled() &&
-		p.contract.clause !== undefined &&
+		getContractDemand(p).clause !== undefined &&
 		contractYears(exp) >= CLAUSE_MIN_YEARS;
 	const clause = clauseApplies ? clauseInput : undefined;
 
@@ -109,7 +113,7 @@ const accept = async <
 	if (clauseApplies && clause === undefined) {
 		const minAmount = waivePremiumAmount(
 			mood.contractAmount,
-			p.contract.clause!,
+			getContractDemand(p).clause!,
 			p.moodTraits,
 		);
 		if (amount < minAmount) {
@@ -122,14 +126,14 @@ const accept = async <
 
 	const phase = actualPhase();
 
-	const contract: PlayerContract = {
+	const contract: FlatContractInfo = {
 		amount,
 		exp,
 	};
 	if (clause !== undefined) {
 		contract.clause = clause;
 	}
-	if (p.contract.rookie && phase === PHASE.RESIGN_PLAYERS) {
+	if (getContractDemand(p).rookie && phase === PHASE.RESIGN_PLAYERS) {
 		// Not sure if the phase condition is necessary. The purpose of this is for hard cap rookies with rookie contract scale.
 		contract.rookie = true;
 	}
@@ -172,8 +176,8 @@ const accept = async <
 				p.numPlayersTradedAwayNormalized,
 			),
 			jerseyNumber: p.jerseyNumber,
-			contract: helpers.deepCopy(p.contract),
-			salaries: helpers.deepCopy(p.salaries),
+			contractDemand: helpers.deepCopy(p.contractDemand),
+			contracts: [...p.contracts],
 			transactions: helpers.deepCopy(p.transactions),
 		};
 

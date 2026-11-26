@@ -10,6 +10,7 @@ import { last, orderBy } from "../../../common/utils.ts";
 import isUntradable from "./isUntradable.ts";
 import { bySport } from "../../../common/sportFunctions.ts";
 import { capHit } from "../team/farm.hockey.ts";
+import { getContractSummaryOrThrow } from "../contract/index.ts";
 import { clausesEnabled } from "../player/clause.hockey.ts";
 import { decideTradeConsent } from "./clauseConsent.hockey.ts";
 import type { ConsentCache } from "./clauseConsent.hockey.ts";
@@ -27,7 +28,7 @@ const MIN_PLAYERS_BY_POS = bySport<Record<string, number> | undefined>({
 
 const getTeamOvr = async (playersRaw: Player[]) => {
 	const players = await player.formatAll(playersRaw, {
-		attrs: ["injury", "pid", "value"],
+		attrs: ["injury", "value"],
 		fuzz: true,
 		ratings: ["ovr", "pos", "ovrs"],
 		season: g.get("season"),
@@ -41,7 +42,7 @@ const getTeamOvr = async (playersRaw: Player[]) => {
  *
  * @memberOf core.trade
  * @param {Array.<Object>} teams Array of objects containing the assets for the two teams in the trade. The first object is for the user's team and the second is for the other team. Values in the objects are tid (team ID), pids (player IDs) and dpids (draft pick IDs).
- * @return {Promise.Object} Resolves to an object contianing the trade summary.
+ * @return {Promise.Object} Resolves to an object containing the trade summary.
  */
 const summary = async (
 	teams: TradeTeams,
@@ -98,15 +99,12 @@ const summary = async (
 		);
 		capHitTotals[i] =
 			playersOrdered.reduce(
-				(memo, p) => memo + capHit(p.contract.amount, p.farm),
+				(memo, p) => memo + capHit(getContractSummaryOrThrow(p).amount, p.farm),
 				0,
 			) / 1000;
 		const players = await player.formatAll(playersOrdered, {
 			attrs: ["pid", "name", "contract", "draft"],
 			season: g.get("season"),
-			tid: tids[i],
-			showRookies: true,
-			showNoStats: true,
 		});
 		s.teams[i].trade = players;
 		s.teams[i].total = s.teams[i].trade.reduce(

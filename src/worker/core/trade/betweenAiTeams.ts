@@ -13,6 +13,7 @@ import { ValueChangeCalculator } from "../team/ValueChangeCalculator.ts";
 import type { ContentionPhase } from "../team/contentionPhase.ts";
 import { PHASE } from "../../../common/constants.ts";
 import getSchedule from "../season/getSchedule.ts";
+import { getContractSummaryOrThrow } from "../contract/index.ts";
 import {
 	COMPLEMENTARY_PARTNER_WEIGHT,
 	FRENZY_COMPLEMENTARY_PARTNER_WEIGHT,
@@ -149,7 +150,7 @@ const attempt = async (
 			}
 
 			// Rentals are THE deadline commodity
-			if (frenzy && p.contract.exp === season) {
+			if (frenzy && getContractSummaryOrThrow(p).exp === season) {
 				weight *= FRENZY_EXPIRING_CONTRACT_WEIGHT;
 			}
 		} else if (isBuyer) {

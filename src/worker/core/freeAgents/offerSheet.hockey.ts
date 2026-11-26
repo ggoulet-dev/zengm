@@ -4,13 +4,14 @@ import type {
 	Conditions,
 	DraftPick,
 	Player,
-	PlayerContract,
+	FlatContractInfo,
 } from "../../../common/types.ts";
 import { orderBy } from "../../../common/utils.ts";
 import { idb } from "../../db/index.ts";
 import { g, helpers, local, logEvent, toUI } from "../../util/index.ts";
 import { player, team } from "../index.ts";
 import { ValueChangeCalculator } from "../team/ValueChangeCalculator.ts";
+import { getContractDemand } from "../contract/index.ts";
 import {
 	getRfaRightsTid,
 	rfaEnabled,
@@ -128,7 +129,7 @@ const playerLink = (p: Player) =>
 		p.lastName
 	}</a>`;
 
-const contractText = (contract: PlayerContract) => {
+const contractText = (contract: FlatContractInfo) => {
 	const years = contract.exp - g.get("season");
 	return `${years}-year, ${helpers.formatCurrency(
 		contract.amount / 1000,
@@ -139,7 +140,7 @@ const contractText = (contract: PlayerContract) => {
 const signWithTeam = async (
 	p: Player,
 	tid: number,
-	contract: PlayerContract,
+	contract: FlatContractInfo,
 ) => {
 	await player.sign(p, tid, contract, g.get("phase"));
 	await idb.cache.players.put(p);
@@ -151,7 +152,7 @@ const signWithTeam = async (
 const decideMatchAi = async (
 	p: Player,
 	rightsTid: number,
-	contract: PlayerContract,
+	contract: FlatContractInfo,
 	picks: DraftPick[],
 ) => {
 	const vcc = new ValueChangeCalculator();
@@ -167,16 +168,7 @@ const decideMatchAi = async (
 		dpidsAdd: [],
 		dpidsRemove: [],
 		tradingPartnerTid: undefined,
-		contractOverride: {
-			pid: p.pid,
-			contract: {
-				...p.contract,
-				amount: contract.amount,
-				exp: contract.exp,
-				clause: contract.clause,
-				noTradeTids: contract.noTradeTids,
-			},
-		},
+		contractOverride: { pid: p.pid, contract },
 	});
 
 	const dvPicks = await vcc.evaluate({
@@ -203,7 +195,7 @@ export const resolveOfferSheet = async ({
 }: {
 	p: Player;
 	offerTid: number;
-	contract: PlayerContract;
+	contract: FlatContractInfo;
 	conditions?: Conditions;
 }): Promise<"matched" | "signed"> => {
 	const rightsTid = getRfaRightsTid(p);
@@ -347,7 +339,8 @@ export const runAiOfferSheets = async (conditions: Conditions) => {
 		const rightsTid = getRfaRightsTid(p)!;
 		const amount = helpers.bound(
 			helpers.roundContract(
-				p.contract.amount * (RFA_OFFER_SHEET_PREMIUM + Math.random() * 0.15),
+				getContractDemand(p).amount *
+					(RFA_OFFER_SHEET_PREMIUM + Math.random() * 0.15),
 			),
 			g.get("minContract"),
 			g.get("maxContract"),

@@ -1,13 +1,14 @@
-import { PHASE } from "../../../common/constants.ts";
 import {
 	CLAUSE_MIN_YEARS,
 	CLAUSE_MNTC_LIST_FRACTION,
 	CLAUSE_TIER_PCT,
 	CLAUSE_WAIVE_PREMIUM,
 } from "../../../common/constants.hockey.ts";
+import { getCurrentContract } from "../../../common/contracts.ts";
 import { uniformSeed } from "../../../common/random.ts";
 import { idb } from "../../db/index.ts";
 import { g, helpers } from "../../util/index.ts";
+import { getContractStartSeason } from "../../util/getContractStartSeason.ts";
 import {
 	countAccruedSeasons,
 	RFA_UFA_ACCRUED_SEASONS,
@@ -24,14 +25,14 @@ export const clausesEnabled = () =>
 
 type PlayerLean = Pick<
 	Player,
-	"born" | "ratings" | "stats" | "rfaTid" | "contract" | "value"
+	"born" | "ratings" | "stats" | "contracts" | "contractDemand" | "tid"
 >;
 
 // NHL rule: a clause is in force from age 27 or 7 accrued seasons, whichever comes first
 export const isClauseActive = (p: PlayerLean, season = g.get("season")) => {
 	return (
 		clausesEnabled() &&
-		p.contract.clause !== undefined &&
+		getCurrentContract(p)?.clause !== undefined &&
 		(season - p.born.year >= RFA_UFA_AGE ||
 			countAccruedSeasons(p) >= RFA_UFA_ACCRUED_SEASONS)
 	);
@@ -39,22 +40,19 @@ export const isClauseActive = (p: PlayerLean, season = g.get("season")) => {
 
 export const hasActiveClause = (p: PlayerLean, type?: ContractClause) => {
 	return (
-		isClauseActive(p) && (type === undefined || p.contract.clause === type)
+		isClauseActive(p) &&
+		(type === undefined || getCurrentContract(p)?.clause === type)
 	);
 };
 
-// Seasons the contract covers; same start rule as setContract (next season once the deadline has passed)
+// Seasons a contract signed now would cover
 export const contractYears = (exp: number) => {
-	return (
-		exp -
-		g.get("season") +
-		(g.get("phase") <= PHASE.AFTER_TRADE_DEADLINE ? 1 : 0)
-	);
+	return exp - getContractStartSeason() + 1;
 };
 
 // pool is the valueNoPot of every rostered player, sorted ascending
 export const genClauseDemand = (
-	p: PlayerLean & Pick<Player, "draft" | "valueNoPot">,
+	p: Pick<Player, "born" | "ratings" | "stats" | "draft" | "valueNoPot">,
 	{ exp, rookie }: { exp: number; rookie?: boolean },
 	pool: number[],
 ): ContractClause | undefined => {
@@ -144,4 +142,18 @@ export const genNoTradeTids = async (p: Pick<Player, "pid">, tid: number) => {
 
 	const numTeams = Math.round((teams.length + 1) * CLAUSE_MNTC_LIST_FRACTION);
 	return scored.slice(0, numTeams).map((t) => t.tid);
+};
+
+// M-NTC list for the current contract, if it doesn't have one yet
+export const ensureNoTradeTids = async (
+	p: Pick<Player, "pid" | "tid" | "contracts" | "contractDemand">,
+) => {
+	const contract = getCurrentContract(p);
+	if (
+		clausesEnabled() &&
+		contract?.clause === "MNTC" &&
+		!contract.noTradeTids
+	) {
+		contract.noTradeTids = await genNoTradeTids(p, p.tid);
+	}
 };

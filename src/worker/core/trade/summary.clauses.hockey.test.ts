@@ -1,5 +1,7 @@
 import { assert, beforeAll, test } from "vitest";
 import { g } from "../../util/index.ts";
+import { idb } from "../../db/index.ts";
+import { getCurrentContract } from "../../../common/contracts.ts";
 import { player } from "../index.ts";
 import { resetCache, resetG } from "../../../test/helpers.ts";
 import { DEFAULT_LEVEL } from "../../../common/budgetLevels.ts";
@@ -16,7 +18,7 @@ const genPlayers = (tid: number, positions: string[]) =>
 		// Old enough for a clause to be in force
 		p.born.year = g.get("season") - 30;
 		p.ratings[0]!.pos = pos;
-		p.contract.amount = g.get("minContract");
+		p.contractDemand!.amount = g.get("minContract");
 		return p;
 	});
 
@@ -38,12 +40,14 @@ beforeAll(async () => {
 	resetG();
 
 	const team0 = genPlayers(0, POSITIONS_FULL);
-	team0[PIDS.team0.listed]!.contract.clause = "MNTC";
-	team0[PIDS.team0.listed]!.contract.noTradeTids = [1];
+	team0[PIDS.team0.listed]!.contractDemand!.clause = "MNTC";
 
 	await resetCache({
 		players: [...team0, ...genPlayers(1, POSITIONS_FULL)],
 	});
+
+	const listed = await idb.cache.players.get(PIDS.team0.listed);
+	getCurrentContract(listed!)!.noTradeTids = [1];
 });
 
 test("a trade sending a M-NTC player to a listed team gets a warning", async () => {

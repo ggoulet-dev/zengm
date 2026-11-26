@@ -33,6 +33,8 @@ export type PlayerGameSim = {
 	ovrs: Record<Position, number>;
 	numConsecutiveGamesG?: number;
 	seasonStats: Record<string, number>;
+	energy: number;
+	injuryRate: number;
 };
 
 export type PlayersOnIce = Record<Position, PlayerGameSim[]>;

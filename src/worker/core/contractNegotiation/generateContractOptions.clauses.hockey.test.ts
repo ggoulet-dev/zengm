@@ -20,7 +20,7 @@ beforeAll(async () => {
 	g.setWithoutSavingToDB("phase", PHASE.REGULAR_SEASON);
 
 	const p = player.generate(PLAYER.FREE_AGENT, 29, 2010, true, DEFAULT_LEVEL);
-	p.contract.clause = "NTC";
+	p.contractDemand!.clause = "NTC";
 
 	const teamsDefault = helpers.getTeamsDefault().slice(0, 3);
 	await resetCache({

@@ -34,10 +34,10 @@ const genRoster = (tid: number, age: number, ovr: number) =>
 		p.valueNoPot = ovr;
 		p.valueFuzz = ovr;
 		p.valueNoPotFuzz = ovr;
-		p.contract.amount = g.get("minContract");
+		p.contractDemand!.amount = g.get("minContract");
 
 		// Expiring contracts have contractValue 0, which keeps the dv comparisons below about age multipliers only
-		p.contract.exp = g.get("season");
+		p.contractDemand!.exp = g.get("season");
 
 		return p;
 	});

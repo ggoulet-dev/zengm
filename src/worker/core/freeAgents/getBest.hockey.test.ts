@@ -16,8 +16,8 @@ const makePlayer = (pos: string, amount: number, value = 50) => {
 	(ratings as any).pots = { C: value, W: value, D: value, G: value };
 	p.value = value;
 	p.valueNoPot = value;
-	p.contract.amount = amount;
-	p.contract.exp = g.get("season") + 2;
+	p.contractDemand!.amount = amount;
+	p.contractDemand!.exp = g.get("season") + 2;
 	return p;
 };
 

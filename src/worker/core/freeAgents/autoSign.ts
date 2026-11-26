@@ -1,8 +1,9 @@
 import { PLAYER } from "../../../common/constants.ts";
 import { player, team } from "../index.ts";
 import getBest from "./getBest.ts";
+import { getContractDemand } from "../contract/index.ts";
 import { idb } from "../../db/index.ts";
-import { g, local } from "../../util/index.ts";
+import { g } from "../../util/index.ts";
 import { orderBy } from "../../../common/utils.ts";
 import { shuffle } from "../../../common/random.ts";
 import { getRfaRightsTid, RFA_AI_RESIGN_PROB_PER_DAY } from "./rfa.hockey.ts";
@@ -23,6 +24,7 @@ const HOCKEY_FA_PROB_SKIP: Record<ContentionPhase, number> = {
 // Rebuilding teams (teardown/accumulation) avoid signing aging veterans, who don't fit the timeline
 // and just block young players - they only reach for one if no younger free agent is available.
 const HOCKEY_FA_REBUILDER_MAX_AGE = 29;
+import { userControlsTeam } from "../../util/userControlsTeam.ts";
 
 /**
  * AI teams sign free agents.
@@ -68,11 +70,7 @@ const autoSign = async () => {
 
 	for (const t of teams) {
 		// Skip the user's team
-		if (
-			g.get("userTids").includes(t.tid) &&
-			!local.autoPlayUntil &&
-			!g.get("spectator")
-		) {
+		if (userControlsTeam(t.tid)) {
 			continue;
 		}
 
@@ -93,13 +91,13 @@ const autoSign = async () => {
 			const payroll = await team.getPayroll(t.tid);
 			if (
 				g.get("salaryCapType") !== "none" &&
-				payroll + p2.contract.amount > g.get("salaryCap")
+				payroll + getContractDemand(p2).amount > g.get("salaryCap")
 			) {
 				continue;
 			}
 
 			playersSorted = playersSorted.filter((p3) => p3 !== p2);
-			await player.sign(p2, t.tid, p2.contract, g.get("phase"));
+			await player.sign(p2, t.tid, getContractDemand(p2), g.get("phase"));
 			await idb.cache.players.put(p2);
 			await team.rosterAutoSort(t.tid);
 		}
@@ -157,7 +155,7 @@ const autoSign = async () => {
 			// Remove from list of free agents
 			playersSorted = playersSorted.filter((p2) => p2 !== p);
 
-			await player.sign(p, t.tid, p.contract, g.get("phase"));
+			await player.sign(p, t.tid, getContractDemand(p), g.get("phase"));
 			await idb.cache.players.put(p);
 			await team.rosterAutoSort(t.tid);
 		}

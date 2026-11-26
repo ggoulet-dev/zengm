@@ -1,4 +1,5 @@
 import { CLAUSE_CONSENT_THRESHOLD } from "../../../common/constants.hockey.ts";
+import { getCurrentContract } from "../../../common/contracts.ts";
 import { uniformSeed } from "../../../common/random.ts";
 import { g } from "../../util/index.ts";
 import { clausesEnabled, hasActiveClause } from "../player/clause.hockey.ts";
@@ -23,12 +24,13 @@ const destinationScore = async (p: Player, tid: number) => {
 };
 
 const decide = async (p: Player, toTid: number): Promise<Consent> => {
-	const clause = p.contract.clause;
+	const contract = getCurrentContract(p);
+	const clause = contract?.clause;
 	const info = g.get("teamInfoCache")[toTid];
 	const teamName = `${info?.region} ${info?.name}`;
 
 	if (clause === "MNTC") {
-		if (p.contract.noTradeTids?.includes(toTid)) {
+		if (contract?.noTradeTids?.includes(toTid)) {
 			return {
 				ok: false,
 				msg: `${p.firstName} ${p.lastName}'s modified no-trade clause lists the ${teamName} as a team he will not accept a trade to.`,

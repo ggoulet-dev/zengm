@@ -45,7 +45,13 @@ export const isFarmEligible = (
 export const canSendDown = (
 	p: Pick<
 		Player,
-		"born" | "stats" | "injury" | "contract" | "ratings" | "rfaTid" | "value"
+		| "born"
+		| "stats"
+		| "injury"
+		| "ratings"
+		| "contracts"
+		| "contractDemand"
+		| "tid"
 	>,
 ) =>
 	isFarmEligible(p) &&

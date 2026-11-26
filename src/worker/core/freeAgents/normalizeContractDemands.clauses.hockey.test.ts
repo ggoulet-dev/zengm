@@ -5,7 +5,7 @@ import { g, helpers } from "../../util/index.ts";
 import { resetCache, resetG } from "../../../test/helpers.ts";
 import { DEFAULT_LEVEL } from "../../../common/budgetLevels.ts";
 import { CLAUSE_TIER_PCT } from "../../../common/constants.hockey.ts";
-import normalizeContractDemands from "./normalizeContractDemands.ts";
+import { normalizeContractDemands } from "./normalizeContractDemands.ts";
 
 const SEASON = 2025;
 const NUM_TEAMS = 12;
@@ -51,21 +51,21 @@ test("new league contract demands carry a clause by value percentile, only on co
 	const percentile = (value: number) =>
 		values.filter((v) => v < value).length / values.length;
 
-	const withClause = after.filter((p) => p.contract.clause);
+	const withClause = after.filter((p) => p.contractDemand?.clause);
 	assert.isAbove(withClause.length, 0);
 
 	for (const p of withClause) {
 		// Phase is before the playoffs, so the current season counts
-		assert.isAtLeast(p.contract.exp - SEASON + 1, 2);
+		assert.isAtLeast(p.contractDemand!.exp - SEASON + 1, 2);
 		assert.isAtLeast(
 			percentile(p.valueNoPot),
-			CLAUSE_TIER_PCT[p.contract.clause!],
+			CLAUSE_TIER_PCT[p.contractDemand!.clause!],
 		);
 	}
 
 	// Stars outrank regulars when it comes to the clause they ask for
 	const average = (clause: "NMC" | "MNTC") => {
-		const ps = withClause.filter((p) => p.contract.clause === clause);
+		const ps = withClause.filter((p) => p.contractDemand!.clause === clause);
 		return ps.reduce((sum, p) => sum + p.valueNoPot, 0) / ps.length;
 	};
 	assert.isAbove(average("NMC"), average("MNTC"));

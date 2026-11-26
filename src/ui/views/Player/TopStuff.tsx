@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 import { WatchBlock } from "../../components/WatchBlock.tsx";
+import { ContractAmount } from "../../components/contract.tsx";
 import { helpers } from "../../util/helpers.ts";
 import { toWorker } from "../../util/toWorker.ts";
 import type {
@@ -33,7 +34,7 @@ import { last, range } from "../../../common/utils.ts";
 import { bySport } from "../../../common/sportFunctions.ts";
 import {
 	NegotiationModal,
-	useNegotiaionModal,
+	useNegotiationModal,
 } from "../../components/NegotiationModal.tsx";
 import { useLocal } from "../../util/local.ts";
 import { RatingWithChange } from "../../components/RatingWithChange.tsx";
@@ -417,10 +418,10 @@ const TopStuff = ({
 					style={BAND_LINK}
 					href={helpers.leagueUrl([
 						"draft_team_history",
-						`${player.draft.abbrev}_${player.draft.tid}`,
+						`${player.draftAbbrev}_${player.draft.tid}`,
 					])}
 				>
-					{player.draft.abbrev}
+					{player.draftAbbrev}
 				</a>
 			</span>
 		);
@@ -511,7 +512,7 @@ const TopStuff = ({
 	const college =
 		player.college && player.college !== "" ? player.college : "None";
 
-	const negotiationModal = useNegotiaionModal();
+	const negotiationModal = useNegotiationModal();
 
 	const buttonsAvailableOutsideGodMode = (
 		<>
@@ -918,9 +919,13 @@ const TopStuff = ({
 							</h2>
 							<div className="d-flex align-items-baseline gap-2">
 								<span className="gm-display" style={{ fontSize: 40 }}>
-									{contractAmount !== undefined
-										? helpers.formatCurrency(contractAmount, "M")
-										: "???"}
+									{season === undefined || season === currentSeason ? (
+										<ContractAmount p={player} />
+									) : contractAmount !== undefined ? (
+										helpers.formatCurrency(contractAmount, "M")
+									) : (
+										"???"
+									)}
 								</span>
 								<span className="text-body-secondary">
 									per year

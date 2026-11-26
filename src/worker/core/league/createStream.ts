@@ -1,4 +1,4 @@
-import type { IDBPTransaction } from "@dumbmatter/idb";
+import type { IDBPDatabase, IDBPTransaction } from "@dumbmatter/idb";
 import {
 	draft,
 	finances,
@@ -35,24 +35,25 @@ import type {
 	TeamStatsWithoutKey,
 } from "../../../common/types.ts";
 import type { NewLeagueTeam } from "../../../ui/views/NewLeague/types.ts";
-import { CUMULATIVE_OBJECTS } from "../../api/leagueFileUpload.ts";
+import { CUMULATIVE_OBJECTS } from "./leagueFileObjects.ts";
 import { Cache, connectLeague, idb } from "../../db/index.ts";
 import {
 	helpers,
 	local,
 	lock,
+	sim,
 	logEvent,
 	toUI,
 	updatePhase,
 	updateStatus,
 } from "../../util/index.ts";
 import g, { wrapNewValueIfCurrentlyWrapped } from "../../util/g.ts";
-import type { Settings } from "../../views/settings.ts";
+import type { NewLeagueSettings, Settings } from "../../views/settings.ts";
 import { getAutoTicketPriceByTid } from "../game/attendance.ts";
 import addRelatives from "../realRosters/addRelatives.ts";
 import loadDataBasketball from "../realRosters/loadData.basketball.ts";
 import addDraftProspects from "./create/addDraftProspects.ts";
-import createRandomPlayers from "./create/createRandomPlayers.ts";
+import { createRandomPlayers } from "./create/createRandomPlayers.ts";
 import getRealTeamPlayerData from "./create/getRealTeamPlayerData.ts";
 import createGameAttributes from "./createGameAttributes.ts";
 import initRandomDebutsForRandomPlayersLeague from "./initRandomDebutsForRandomPlayersLeague.ts";
@@ -60,19 +61,33 @@ import setRepeatSeason from "./setRepeatSeason.ts";
 import processPlayerNewLeague from "./processPlayerNewLeague.ts";
 import {
 	clausesEnabled,
+	ensureNoTradeTids,
 	genClauseDemand,
-	genNoTradeTids,
 } from "../player/clause.hockey.ts";
 import { isOnFarm } from "../team/farm.hockey.ts";
+import {
+	getContractExp,
+	getCurrentContract,
+} from "../../../common/contracts.ts";
+import {
+	addContract,
+	createContract,
+	updateOwedByTids,
+} from "../contract/index.ts";
+import {
+	applyLegacyReleasedPlayers,
+	estimatePaymentTeams,
+	type LegacyReleasedPlayer,
+} from "../contract/convertLegacyContracts.ts";
 import remove from "./remove.ts";
 import { TOO_MANY_TEAMS_TOO_SLOW } from "../season/getInitialNumGamesConfDivSettings.ts";
 import { DEFAULT_LEVEL, amountToLevel } from "../../../common/budgetLevels.ts";
 import {
 	colaUpdate,
 	upgradeGamesVersion65,
+	type LeagueDB,
 	type LeagueDBStoreNames,
 } from "../../db/connectLeague.ts";
-import type { NewLeagueSettings } from "../../views/newLeague.ts";
 import { getNumPlayersTradedAwayNormalized } from "../player/getNumPlayersTradedAwayNormalized.ts";
 import { applyRealTeamInfo } from "../../../common/applyRealTeamInfo.ts";
 import { last } from "../../../common/utils.ts";
@@ -137,18 +152,18 @@ const addLeagueMeta = async ({
 	}
 
 	await idb.meta.add("leagues", l);
-
-	idb.league = await connectLeague(lid);
 };
 
 class Buffer {
+	db: IDBPDatabase<LeagueDB>;
 	MAX_BUFFER_SIZE: number;
 	keptKeys: Set<string>;
 	keys: Set<LeagueDBStoreNames>;
 	rows: [LeagueDBStoreNames, any][];
 	previousTransaction: IDBPTransaction<any, any, any> | undefined;
 
-	constructor(keptKeys: Set<string>) {
+	constructor(db: IDBPDatabase<LeagueDB>, keptKeys: Set<string>) {
+		this.db = db;
 		this.MAX_BUFFER_SIZE = 10000;
 		this.keptKeys = keptKeys;
 
@@ -187,7 +202,7 @@ class Buffer {
 		await this.waitForPreviousTransaction();
 
 		if (this.keys.size > 0) {
-			const transaction = idb.league.transaction(
+			const transaction = this.db.transaction(
 				Array.from(this.keys),
 				"readwrite",
 			);
@@ -225,11 +240,10 @@ export type PreProcessParams = {
 	version: number | undefined;
 };
 
-// These obejcts have auto incrementing primary keys that aren't referenced by anything else, so it's safe to delete them when importing, and also prevents any issues from people manually editing league files and accidentally repeating a primary key, resulting in the latest one overwriting any earlier ones
+// These objects have auto incrementing primary keys that aren't referenced by anything else, so it's safe to delete them when importing, and also prevents any issues from people manually editing league files and accidentally repeating a primary key, resulting in the latest one overwriting any earlier ones
 const PRIMARY_KEYS_TO_DELETE: Record<string, string> = {
 	messages: "mid",
 	playerFeats: "fid",
-	releasedPlayers: "rid",
 	scheduledEvents: "id",
 	teamSeasons: "rid",
 	teamStats: "rid",
@@ -357,25 +371,35 @@ const preProcess = async (
 type ExtraFromStream = {
 	activePlayers: PlayerWithoutKey[];
 	hasEvents: boolean;
+
+	// From league files before p.contracts (version 75), where contracts owed to released players were in their own store
+	legacyReleasedPlayers: LegacyReleasedPlayer[];
+
 	teamHasRosterOrder: Set<number>;
 };
 
+// Not a store anymore, but can be in old league files
+const LEGACY_RELEASED_PLAYERS = "releasedPlayers" as LeagueDBStoreNames;
+
 const getSaveToDB = ({
+	db,
 	keptKeys,
 	maxGid,
 	preProcessParams,
 	setLeagueCreationStatus,
 }: {
+	db: IDBPDatabase<LeagueDB>;
 	keptKeys: Set<LeagueDBStoreNames>;
 	maxGid: number | undefined;
 	preProcessParams: PreProcessParams;
 	setLeagueCreationStatus: CreateStreamProps["setLeagueCreationStatus"];
 }) => {
-	const buffer = new Buffer(keptKeys);
+	const buffer = new Buffer(db, keptKeys);
 
 	const extraFromStream: ExtraFromStream = {
 		activePlayers: [],
 		hasEvents: false,
+		legacyReleasedPlayers: [],
 		teamHasRosterOrder: new Set(),
 	};
 
@@ -414,6 +438,13 @@ const getSaveToDB = ({
 
 		if (key === "events" && keptKeys.has("events")) {
 			extraFromStream.hasEvents = true;
+		}
+
+		if (key === LEGACY_RELEASED_PLAYERS) {
+			if (keptKeys.has(key) && keptKeys.has("players")) {
+				extraFromStream.legacyReleasedPlayers.push(value);
+			}
+			return;
 		}
 
 		const isPlayers = key === "players" && keptKeys.has("players");
@@ -480,7 +511,7 @@ const finalizeStartingSeason = (
 
 type GameAttributeOverrides = Partial<Record<keyof GameAttributesLeague, any>>;
 
-const finalizeGameAttributes = async ({
+const finalizeGameAttributes = ({
 	conditions,
 	gameAttributes,
 	gameAttributeOverrides,
@@ -585,7 +616,7 @@ const finalizeGameAttributes = async ({
 	}
 
 	// Also mutates teamInfos
-	const finalized2 = await createGameAttributes(
+	const finalized2 = createGameAttributes(
 		{
 			gameAttributesInput: finalized,
 			startingSeason,
@@ -600,15 +631,17 @@ const finalizeGameAttributes = async ({
 };
 
 const finalizeDBExceptPlayers = async ({
+	db,
 	teamSeasons,
 	teamStats,
 	teams,
 }: {
+	db: IDBPDatabase<LeagueDB>;
 	teamSeasons: TeamSeasonWithoutKey[];
 	teamStats: TeamStatsWithoutKey[];
 	teams: Team[];
 }) => {
-	const tx = idb.league.transaction(
+	const tx = db.transaction(
 		["games", "schedule", "teamSeasons", "teamStats", "teams", "trade"],
 		"readwrite",
 	);
@@ -856,7 +889,7 @@ const processTeamInfos = async ({
 					}
 				}
 				if (!teamSeason.expenseLevels) {
-					// Compute historical expense levels, assuming budget was the same as it is now. In theory could come up wtih a better estimate from expenses, but historical salary cap data is not stored so it wouldn't be perfect, and also who cares
+					// Compute historical expense levels, assuming budget was the same as it is now. In theory could come up with a better estimate from expenses, but historical salary cap data is not stored so it wouldn't be perfect, and also who cares
 					const expenseLevelsKeys = [
 						"coaching",
 						"facilities",
@@ -1065,11 +1098,103 @@ const processTeamInfos = async ({
 	};
 };
 
+// Old league files have contracts owed to released players in their own store, which now go in the players' contracts
+const applyLegacyReleasedPlayersToPlayers = async (
+	players: Player[],
+	legacyReleasedPlayers: ExtraFromStream["legacyReleasedPlayers"],
+) => {
+	const legacyReleasedPlayersByPid = Map.groupBy(
+		legacyReleasedPlayers,
+		(rp) => rp.pid,
+	);
+	const leagueState = {
+		fractionCurrentSeasonPaid: 0,
+		phase: g.get("phase"),
+		season: g.get("season"),
+	};
+
+	const apply = (p: Player, releasedPlayers: LegacyReleasedPlayer[]) => {
+		applyLegacyReleasedPlayers({
+			contractDemand: p.contractDemand,
+			contracts: p.contracts,
+			leagueState,
+			releasedPlayers,
+			releaseEvents: [],
+			tid: p.tid,
+		});
+		estimatePaymentTeams({
+			contracts: p.contracts,
+			currentTid: p.tid >= 0 ? p.tid : undefined,
+			payerInfo: {
+				stats: p.stats,
+				transactions: p.transactions ?? [],
+			},
+		});
+		updateOwedByTids(p);
+	};
+
+	// Active players are in the cache, but their objects are still being modified, so they are saved later
+	for (const p of players) {
+		const releasedPlayers = legacyReleasedPlayersByPid.get(p.pid);
+		if (releasedPlayers) {
+			legacyReleasedPlayersByPid.delete(p.pid);
+			apply(p, releasedPlayers);
+		}
+	}
+
+	// Released players who are not active anymore (like if they retired) were already saved. Now that they're owed money, they belong in the cache.
+	for (const [pid, releasedPlayers] of legacyReleasedPlayersByPid) {
+		const p = await idb.league.get("players", pid);
+		if (p) {
+			apply(p, releasedPlayers);
+			await idb.cache.players.put(p);
+		}
+	}
+};
+
+// Players on a team who don't have a contract yet, like random players, sign their contract demand. Except unsigned draft picks, who will sign during the re-signing phase.
+const finalizeContract = (p: PlayerWithoutKey, phase: Phase) => {
+	const rookieContract = !!(p as any).rookieContract;
+	delete (p as any).rookieContract;
+
+	if (p.contractDemand) {
+		delete p.contractDemand.temp;
+		if (rookieContract) {
+			p.contractDemand.rookie = true;
+		}
+	}
+
+	if (p.tid < 0) {
+		return;
+	}
+
+	const currentContract = getCurrentContract(p);
+	if (currentContract) {
+		if (rookieContract && currentContract.type === "unknown") {
+			currentContract.type = "rookie";
+		}
+	} else if (p.contractDemand) {
+		const unsignedDraftPick =
+			p.draft.year === g.get("season") &&
+			phase >= PHASE.DRAFT &&
+			p.contractDemand.exp <= g.get("season");
+		if (!unsignedDraftPick) {
+			const contract = createContract({
+				contract: p.contractDemand,
+				type: p.contractDemand.rookie ? "rookie" : "unknown",
+			});
+			addContract(p, contract);
+		}
+	}
+};
+
 const finalizeActivePlayers = async ({
 	fileHasPlayers,
+	legacyReleasedPlayers,
 	phase,
 }: {
 	fileHasPlayers: boolean;
+	legacyReleasedPlayers: ExtraFromStream["legacyReleasedPlayers"];
 	phase: Phase;
 }) => {
 	// If no players were uploaded in custom league file, add some relatives!
@@ -1099,14 +1224,27 @@ const finalizeActivePlayers = async ({
 
 	// Roster files without any clause data get clauses imputed from the demand rule
 	const fileHasClauses = players1.some(
-		(p) => p.tid >= 0 && p.contract.clause !== undefined,
+		(p) =>
+			p.tid >= 0 &&
+			(getCurrentContract(p) ?? p.contractDemand)?.clause !== undefined,
 	);
+
+	// Before normalizeContractDemands, so payrolls include these contracts
+	if (legacyReleasedPlayers.length > 0) {
+		await applyLegacyReleasedPlayersToPlayers(players1, legacyReleasedPlayers);
+	}
+	for (const p of players1) {
+		// Contract demands that will be normalized become contracts after that
+		if (!p.contractDemand?.temp) {
+			finalizeContract(p, phase);
+		}
+	}
 
 	// players1 are the objects stored in the cache, so mutations above are already visible to cache reads. This just marks them as dirty
 	await idb.cache.players.putAll(players1);
 
 	const pidsToNormalize = players1
-		.filter((p) => p.contract.temp)
+		.filter((p) => p.contractDemand?.temp)
 		.map((p) => p.pid);
 	await freeAgents.normalizeContractDemands({
 		type: "newLeague",
@@ -1116,39 +1254,14 @@ const finalizeActivePlayers = async ({
 	// WHY IS THIS NEEDED? Can't use players0 because the addRelatives call above might make a copy of a player object and write it to the cache, in which case the prior objects for those players in players0 will be stale.
 	const players = await idb.cache.players.getAll();
 
-	// Adjustment for hard cap - lower contracts for teams above cap
-	if (!fileHasPlayers && g.get("salaryCapType") === "hard") {
-		const minContract = g.get("minContract");
-
-		const teams = await idb.cache.teams.getAll();
-		for (const t of teams) {
-			if (t.disabled) {
-				continue;
-			}
-			const roster = players.filter((p) => p.tid === t.tid);
-			let payroll = roster.reduce((total, p) => total + p.contract.amount, 0);
-
-			while (payroll > g.get("salaryCap")) {
-				let foundAny = false;
-
-				for (const p of roster) {
-					if (p.contract.amount >= minContract + 10) {
-						payroll -= 10;
-						p.contract.amount -= 10;
-						foundAny = true;
-					} else if (p.contract.amount > minContract) {
-						payroll -= p.contract.amount - minContract;
-						p.contract.amount = minContract;
-						foundAny = true;
-					}
-				}
-
-				if (!foundAny) {
-					throw new Error(
-						"Invalid combination of salaryCapType, salaryCap, and minContract - a team full of min contract players is still over the hard cap",
-					);
-				}
-			}
+	// Adjustment for hard cap - lower contracts of random players for teams above cap. Their contract demands become their contracts below.
+	if (!fileHasPlayers) {
+		const tidsOverCap =
+			await freeAgents.lowerContractDemandsForHardCap(players);
+		if (tidsOverCap.length > 0) {
+			throw new Error(
+				"Invalid combination of salaryCapType, salaryCap, and minContract - a team full of min contract players is still over the hard cap",
+			);
 		}
 	}
 
@@ -1161,36 +1274,26 @@ const finalizeActivePlayers = async ({
 		: [];
 
 	for (const p of players) {
-		if (p.tid >= 0 && p.salaries.length === 0) {
-			player.setContract(p, p.contract, true);
-		}
+		finalizeContract(p, phase);
 
-		if ((p as any).rookieContract) {
-			p.contract.rookie = true;
-			delete (p as any).rookieContract;
-		}
-
-		if (imputeClauses && p.tid >= 0 && p.contract.clause === undefined) {
-			const clause = genClauseDemand(
-				p,
-				{ exp: p.contract.exp, rookie: !!p.contract.rookie },
-				clausePool,
-			);
-			if (clause) {
-				p.contract.clause = clause;
+		// Hockey: the file's clauses came in through convertLegacyContracts, this imputes missing ones and lists
+		const contract = p.tid >= 0 ? getCurrentContract(p) : undefined;
+		if (contract) {
+			if (imputeClauses && contract.clause === undefined) {
+				const clause = genClauseDemand(
+					p,
+					{
+						exp: getContractExp(contract),
+						rookie: contract.type === "rookie",
+					},
+					clausePool,
+				);
+				if (clause) {
+					contract.clause = clause;
+				}
 			}
+			await ensureNoTradeTids(p);
 		}
-
-		if (
-			clausesEnabled() &&
-			p.tid >= 0 &&
-			p.contract.clause === "MNTC" &&
-			!p.contract.noTradeTids
-		) {
-			p.contract.noTradeTids = await genNoTradeTids(p, p.tid);
-		}
-
-		delete p.contract.temp;
 	}
 
 	// Maybe not needed, but let's be sure
@@ -1256,6 +1359,7 @@ const beforeDBStream = async ({
 	| "tid"
 >) => {
 	// These wouldn't be needed here, except the beforeView logic is fucked up
+	sim.reset();
 	lock.reset();
 	local.reset();
 
@@ -1308,7 +1412,7 @@ const beforeDBStream = async ({
 	// Validation of some identifiers
 	confirmSequential(teamInfos, "tid", "team");
 
-	const gameAttributes = await finalizeGameAttributes({
+	const gameAttributes = finalizeGameAttributes({
 		conditions,
 		// Use fromFile.gameAttributes in addition to gameAttributeOverrides because it preserves history and any non-standard settings
 		gameAttributes: filteredFromFile.gameAttributes ?? {},
@@ -1389,9 +1493,13 @@ const beforeDBStream = async ({
 		tid,
 	});
 
+	// Not assigned to idb.league yet, because another league might still be open. See the comment in afterDBStream where this league becomes the current league.
+	const db = await connectLeague(lid);
+
 	return {
 		activeTids,
 		averagePopulation,
+		db,
 		gameAttributes,
 		noStartingInjuries,
 		realPlayerPhotos,
@@ -1413,7 +1521,7 @@ const adjustSeasonPlayer = (p: Partial<PlayerWithoutKey>) => {
 	const diff = season - playerSeason;
 
 	if (diff !== 0) {
-		const keys = ["awards", "injuries", "ratings", "salaries"] as const;
+		const keys = ["awards", "injuries", "ratings"] as const;
 		for (const key of keys) {
 			if (p[key]) {
 				for (const row of p[key]) {
@@ -1432,6 +1540,7 @@ const adjustSeasonPlayer = (p: Partial<PlayerWithoutKey>) => {
 
 const afterDBStream = async ({
 	activeTids,
+	db,
 	extraFromStream,
 	fromFile,
 	hasRookieContracts,
@@ -1463,6 +1572,7 @@ const afterDBStream = async ({
 	Pick<
 		Awaited<ReturnType<typeof beforeDBStream>>,
 		| "activeTids"
+		| "db"
 		| "gameAttributes"
 		| "repeatSeason"
 		| "scoutingLevel"
@@ -1565,6 +1675,9 @@ const afterDBStream = async ({
 				delete p.transactions;
 				delete p.contract;
 				delete p.salaries;
+				delete p.contracts;
+				delete p.owedByTids;
+				delete p.contractDemand;
 				delete p.awards;
 				delete p.hof;
 				delete p.diedYear;
@@ -1586,17 +1699,12 @@ const afterDBStream = async ({
 
 				// This may not be ideal for a season before the rookie contract scale existed, but whatever
 				if ((p2 as any).rookieContract && draftPickAutoContract) {
-					const pickIndex =
-						(p2.draft.round - 1) * g.get("numActiveTeams") + p2.draft.pick - 1;
-					player.setContract(
-						p2,
-						{
-							amount: rookieSalaries[pickIndex] ?? rookieSalaries.at(-1)!,
-							exp: p2.contract.exp,
-						},
-						true,
-					);
-					p2.contract.rookie = true;
+					// Not temp, so this won't be normalized. Then it becomes his contract in finalizeActivePlayers.
+					player.setContractDemand(p2, {
+						amount: draft.getRookieSalary(p2.draft, rookieSalaries),
+						exp: p2.contractDemand!.exp,
+						rookie: true,
+					});
 				}
 
 				// Do this after processPlayerNewLeague so it can impute rookie contract status based on draft round
@@ -1702,6 +1810,7 @@ const afterDBStream = async ({
 
 	// Write final versions of everything to the DB, except active players because some post-processing uses functions that read from the cache
 	await finalizeDBExceptPlayers({
+		db,
 		teamSeasons,
 		teamStats,
 		teams,
@@ -1713,12 +1822,13 @@ const afterDBStream = async ({
 		await migrateScheduledEvents74({
 			confs: unwrapGameAttribute(gameAttributes, "confs"),
 			divs: unwrapGameAttribute(gameAttributes, "divs"),
-			scheduledEventsStore: idb.league.transaction(
-				"scheduledEvents",
-				"readwrite",
-			).store,
+			scheduledEventsStore: db.transaction("scheduledEvents", "readwrite")
+				.store,
 		});
 	}
+
+	// Everything above wrote to db directly. From here on, the new league becomes the current league, and the code below uses idb.league and idb.cache like the rest of the app.
+	idb.league = db;
 
 	// Clear old game attributes from g, to make sure the new ones are saved to the db in setGameAttributes
 	helpers.resetG();
@@ -1756,6 +1866,7 @@ const afterDBStream = async ({
 
 	await finalizeActivePlayers({
 		fileHasPlayers,
+		legacyReleasedPlayers: extraFromStream.legacyReleasedPlayers,
 		phase: gameAttributes.phase,
 	});
 
@@ -1769,7 +1880,7 @@ const afterDBStream = async ({
 	const realPlayers = !!getLeagueOptions;
 
 	if (!skipNewPhase || realPlayers) {
-		await updatePhase();
+		updatePhase();
 		await updateStatus();
 
 		// Auto sort rosters
@@ -1885,7 +1996,7 @@ const afterDBStream = async ({
 
 	// Version 73 upgrade
 	if (migrationData["73"]) {
-		// Need to do this at the end of afterDBStream because we need all players (including activePlayers) to be in the databse. And then fill is to handle activePlayers already being in the cache
+		// Need to do this at the end of afterDBStream because we need all players (including activePlayers) to be in the database. And then fill is to handle activePlayers already being in the cache
 		await updatePlayerAwards({
 			...migrationData["73"],
 			playerStore: idb.league.transaction("players", "readwrite").store,
@@ -1894,7 +2005,7 @@ const afterDBStream = async ({
 	}
 };
 
-const createStream = async (
+export const createStream = async (
 	leagueData: ReadableStream | Record<string, unknown>,
 	{
 		conditions,
@@ -1917,6 +2028,7 @@ const createStream = async (
 	const {
 		activeTids,
 		averagePopulation,
+		db,
 		gameAttributes,
 		noStartingInjuries,
 		realPlayerPhotos,
@@ -1946,6 +2058,7 @@ const createStream = async (
 	const migrationData: PreProcessParams["migrationData"] = {};
 
 	const { close, extraFromStream, write } = getSaveToDB({
+		db,
 		keptKeys,
 		maxGid: fromFile.maxGid,
 		preProcessParams: {
@@ -1990,6 +2103,7 @@ const createStream = async (
 
 		await afterDBStream({
 			activeTids,
+			db,
 			extraFromStream,
 			fromFile,
 			gameAttributes,
@@ -2010,7 +2124,8 @@ const createStream = async (
 		});
 		// console.timeEnd("createStream");
 	} catch (error) {
-		// League was already added to the meta database in beforeDBStream, so delete it rather than leave a broken partial league in the list
+		// League was already added to the meta database in beforeDBStream, so delete it rather than leave a broken partial league in the list. Close this connection first, otherwise it would block deleting the database (if the error happened after this league became the current league, remove will close it too, which is harmless).
+		db.close();
 		try {
 			await remove(lid);
 		} catch (error_) {
@@ -2020,5 +2135,3 @@ const createStream = async (
 		throw error;
 	}
 };
-
-export default createStream;

@@ -1,7 +1,21 @@
 import { PHASE, PLAYER } from "../../../common/constants.ts";
 import { idb } from "../../db/index.ts";
 import { g, helpers } from "../../util/index.ts";
+import { getContractStartSeason } from "../../util/getContractStartSeason.ts";
+import { getContractDemand } from "../contract/index.ts";
 import { getRfaRightsTid } from "./rfa.hockey.ts";
+
+// After the season has already started, free agents ask for a short contract. Very cheap players ask for the shortest possible contract, everyone else asks for an extra season.
+export const getInSeasonContractExp = (
+	amount: number,
+	contractStartSeason: number,
+) => {
+	if (amount < 1.34 * g.get("minContract")) {
+		return contractStartSeason;
+	}
+
+	return contractStartSeason + 1;
+};
 
 /**
  * Decrease contract demands for all free agents.
@@ -18,44 +32,45 @@ const decreaseDemands = async () => {
 	);
 
 	const minContract = g.get("minContract");
-	const minContractExp =
-		g.get("season") +
-		g.get("minContractLength") +
-		(g.get("phase") <= PHASE.PLAYOFFS ? -1 : 0);
+	const contractStartSeason = getContractStartSeason();
+	const minContractExp = contractStartSeason + g.get("minContractLength") - 1;
 
 	for (const p of players) {
-		// Hockey RFA: a tendered restricted free agent has no pressure to lower his asking price - he already accepted a bridge discount and nobody else can sign him outright
-		const tenderedRfa = getRfaRightsTid(p) !== undefined;
+		const contractDemand = getContractDemand(p);
 
-		if (!tenderedRfa) {
-			const baseAmount = 50 * Math.sqrt(g.get("maxContract") / 20000);
+		// Hockey RFA: a tendered restricted free agent has no pressure to lower his asking price - he already accepted a bridge discount and nobody else can sign him outright. Restored below.
+		const tenderedRfaDemand =
+			getRfaRightsTid(p) !== undefined ? { ...contractDemand } : undefined;
 
-			// 82 is purposely not defaultGameAttributes.numGames so it works across basketball and football
-			const factor =
-				g.get("phase") !== PHASE.FREE_AGENCY ? 82 / g.get("numGames") : 1;
-			p.contract.amount -= helpers.bound(
-				baseAmount * factor,
-				baseAmount,
-				Infinity,
+		const baseAmount = 50 * Math.sqrt(g.get("maxContract") / 20000);
+
+		// 82 is purposely not defaultGameAttributes.numGames so it works across basketball and football
+		const factor =
+			g.get("phase") !== PHASE.FREE_AGENCY ? 82 / g.get("numGames") : 1;
+		contractDemand.amount -= helpers.bound(
+			baseAmount * factor,
+			baseAmount,
+			Infinity,
+		);
+		contractDemand.amount = helpers.roundContract(contractDemand.amount);
+
+		if (contractDemand.amount < minContract) {
+			contractDemand.amount = minContract;
+		}
+
+		if (g.get("phase") !== PHASE.FREE_AGENCY) {
+			contractDemand.exp = getInSeasonContractExp(
+				contractDemand.amount,
+				contractStartSeason,
 			);
-			p.contract.amount = helpers.roundContract(p.contract.amount);
+		}
 
-			if (p.contract.amount < minContract) {
-				p.contract.amount = minContract;
-			}
+		if (contractDemand.exp < minContractExp) {
+			contractDemand.exp = minContractExp;
+		}
 
-			if (g.get("phase") !== PHASE.FREE_AGENCY) {
-				// Since this is after the season has already started, ask for a short contract
-				if (p.contract.amount < 1.34 * minContract) {
-					p.contract.exp = g.get("season");
-				} else {
-					p.contract.exp = g.get("season") + 1;
-				}
-			}
-
-			if (p.contract.exp < minContractExp) {
-				p.contract.exp = minContractExp;
-			}
+		if (tenderedRfaDemand) {
+			Object.assign(contractDemand, tenderedRfaDemand);
 		}
 
 		// Free agents' resistance to signing decays after every regular season game

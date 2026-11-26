@@ -14,7 +14,7 @@ const genPlayers = (tid: number, positions: string[]) =>
 	positions.map((pos) => {
 		const p = player.generate(tid, 25, 2017, true, DEFAULT_LEVEL);
 		p.ratings[0]!.pos = pos;
-		p.contract.amount = g.get("minContract");
+		p.contractDemand!.amount = g.get("minContract");
 		return p;
 	});
 
@@ -39,7 +39,7 @@ beforeAll(async () => {
 
 	const buriedProspect = player.generate(0, 22, 2017, true, DEFAULT_LEVEL);
 	buriedProspect.ratings[0]!.pos = "W";
-	buriedProspect.contract.amount = BURIED_SALARY;
+	buriedProspect.contractDemand!.amount = BURIED_SALARY;
 	buriedProspect.farm = true;
 
 	await resetCache({

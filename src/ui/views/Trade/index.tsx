@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import type { ReactNode } from "react";
-import { PHASE } from "../../../common/constants.ts";
 import useTitleBar from "../../hooks/useTitleBar.tsx";
 import { helpers } from "../../util/helpers.ts";
+import { showNotification } from "../../util/showNotification.ts";
 import { toWorker } from "../../util/toWorker.ts";
 import { useLocal } from "../../util/local.ts";
 import AssetList from "./AssetList.tsx";
@@ -13,6 +13,8 @@ import type { TradeTeams, View } from "../../../common/types.ts";
 import clsx from "clsx";
 import { SaveTrade } from "../../components/SaveTrade.tsx";
 import { showUndoNotification } from "../../components/UndoNotification.tsx";
+import { getTradeBlockedReason } from "../../../common/transactionPhases.ts";
+import { TradeBlockedText } from "../../components/TradeNotAllowed.tsx";
 
 export type HandleToggle = (
 	userOrOther: "other" | "user",
@@ -258,11 +260,19 @@ const Trade = (props: View<"trade">) => {
 			prevTeams: undefined,
 		}));
 
-		const { changed, message } = await toWorker(
-			"main",
-			"tradeCounterOffer",
-			undefined,
-		);
+		let result;
+		try {
+			result = await toWorker("main", "tradeCounterOffer", undefined);
+		} catch (error) {
+			setState((prevState) => ({ ...prevState, asking: false }));
+			showNotification({
+				type: "error",
+				text: error.message,
+			});
+			return;
+		}
+
+		const { changed, message } = result;
 
 		if (!changed) {
 			newPrevTeams = undefined;
@@ -294,7 +304,6 @@ const Trade = (props: View<"trade">) => {
 	};
 
 	const {
-		otherTeamsWantToHire,
 		lost,
 		multiTeamMode,
 		numDraftRounds,
@@ -371,6 +380,7 @@ const Trade = (props: View<"trade">) => {
 		challengeNoRatings,
 		challengeNoTrades,
 		gameOver,
+		otherTeamsWantToHire,
 		phase,
 		spectator,
 		teamInfoCache,
@@ -380,6 +390,7 @@ const Trade = (props: View<"trade">) => {
 		"challengeNoRatings",
 		"challengeNoTrades",
 		"gameOver",
+		"otherTeamsWantToHire",
 		"phase",
 		"spectator",
 		"teamInfoCache",
@@ -413,7 +424,7 @@ const Trade = (props: View<"trade">) => {
 				}
 				summaryText.current.style.maxHeight = `${newHeight}px`;
 			} else if (summaryText.current.style.maxHeight !== "") {
-				summaryText.current.style.removeProperty("height");
+				summaryText.current.style.removeProperty("max-height");
 			}
 		}
 	}, [userTids]);
@@ -430,14 +441,13 @@ const Trade = (props: View<"trade">) => {
 		};
 	}, [updateSummaryHeight]);
 
-	const noTradingAllowed =
-		(phase >= PHASE.AFTER_TRADE_DEADLINE && phase <= PHASE.PLAYOFFS) ||
-		phase === PHASE.FANTASY_DRAFT ||
-		phase === PHASE.EXPANSION_DRAFT ||
-		gameOver ||
-		otherTeamsWantToHire ||
-		spectator ||
-		challengeNoTrades;
+	const tradeBlockedReason = getTradeBlockedReason({
+		challengeNoTrades,
+		gameOver,
+		otherTeamsWantToHire,
+		phase,
+		spectator,
+	});
 
 	const numAssets =
 		summary.teams[0].picks.length +
@@ -658,7 +668,7 @@ const Trade = (props: View<"trade">) => {
 									"mt-3": summary.warning || state.message,
 								})}
 							>
-								{!noTradingAllowed ? (
+								{tradeBlockedReason === undefined ? (
 									<div className="text-center">
 										<Buttons
 											asking={state.asking}
@@ -672,29 +682,9 @@ const Trade = (props: View<"trade">) => {
 											teamNames={teamNames}
 										/>
 									</div>
-								) : challengeNoTrades ? (
-									<p className="alert alert-danger">
-										<b>Challenge Mode:</b> You're not allowed to make trades.
-									</p>
-								) : spectator ? (
-									<p className="alert alert-danger">
-										You're not allowed to make trades in spectator mode.
-									</p>
-								) : otherTeamsWantToHire ? (
-									<p className="alert alert-danger">
-										You're not allowed to make trades while you have{" "}
-										<a href={helpers.leagueUrl(["new_team"])}>
-											open job offers from other teams
-										</a>
-										.
-									</p>
 								) : (
 									<p className="alert alert-danger">
-										You're not allowed to make trades{" "}
-										{phase === PHASE.AFTER_TRADE_DEADLINE
-											? "after the trade deadline"
-											: "now"}
-										.
+										<TradeBlockedText reason={tradeBlockedReason} />
 									</p>
 								)}
 							</div>

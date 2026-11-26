@@ -9,7 +9,7 @@ import { PLAYER } from "../../../common/constants.ts";
 const getContract = async (tid: number) => {
 	const p = player.generate(tid, 25, 2017, true, DEFAULT_LEVEL);
 	p.born.year = g.get("season") - 30;
-	p.contract.clause = "NMC";
+	p.contractDemand!.clause = "NMC";
 	await resetCache({ players: [p] });
 
 	const [p2] = await player.formatAll(await idb.cache.players.getAll(), {

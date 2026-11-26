@@ -23,8 +23,8 @@ const makePlayer = (
 	(ratings as any).ovrs = { C: value, W: value, D: value, G: value };
 	(ratings as any).pots = { C: value, W: value, D: value, G: value };
 	p.value = value;
-	p.contract.amount = amount;
-	p.contract.exp = g.get("season") + 2;
+	p.contractDemand!.amount = amount;
+	p.contractDemand!.exp = g.get("season") + 2;
 	if (injured) {
 		p.injury = { type: "Sprained ankle", gamesRemaining: 10 };
 	}

@@ -26,6 +26,27 @@ const wonMinusLost = (obj?: { won?: number; lost?: number; otl?: number }) => {
 
 type Tiebreaker = keyof typeof TIEBREAKERS;
 
+// What to request from team.getFormattedAll to get everything needed by orderTeams
+export const ORDER_TEAMS_SEASON_ATTRS = [
+	"cid",
+	"did",
+	"won",
+	"lost",
+	"tied",
+	"otl",
+	"winp",
+	"pts",
+	"wonDiv",
+	"lostDiv",
+	"tiedDiv",
+	"otlDiv",
+	"wonConf",
+	"lostConf",
+	"tiedConf",
+	"otlConf",
+] as const;
+export const ORDER_TEAMS_STATS = ["pts", "oppPts", "gp"] as const;
+
 export type BaseTeam = {
 	seasonAttrs: {
 		winp: number;
@@ -497,7 +518,7 @@ export const breakTies = <T extends BaseTeam>(
 		];
 	};
 
-	// Find top team among teams and pass through. The rest, evaluate in an individaul tiebreaker
+	// Find top team among teams and pass through. The rest, evaluate in an individual tiebreaker
 	let maxIndexes: number[];
 	for (const tiebreaker of options.tiebreakers) {
 		for (const [iteree, order] of TIEBREAKER_FUNCTIONS[tiebreaker]) {
@@ -589,7 +610,7 @@ export const getDivisionRanks = async <T extends BaseTeam>(
 	return divisionRanks;
 };
 
-// This should be called only with whatever group of teams you are sorting. So if you are displying division standings, call this once for each division, passing in all the teams. Because tiebreakers could mean two tied teams swap order depending on the teams in the group.
+// This should be called only with whatever group of teams you are sorting. So if you are displaying division standings, call this once for each division, passing in all the teams. Because tiebreakers could mean two tied teams swap order depending on the teams in the group.
 export const orderTeams = async <T extends BaseTeam>(
 	teams: T[],
 	allTeams: T[],

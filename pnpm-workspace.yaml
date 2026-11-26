@@ -1,4 +1,4 @@
 allowBuilds:
   unrs-resolver: false
 minimumReleaseAgeExclude:
-  - facesjs@5.0.4
+  - promise-worker-bi@6.0.5

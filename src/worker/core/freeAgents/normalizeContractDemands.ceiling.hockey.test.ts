@@ -5,7 +5,8 @@ import { g, helpers } from "../../util/index.ts";
 import { resetCache, resetG } from "../../../test/helpers.ts";
 import { DEFAULT_LEVEL } from "../../../common/budgetLevels.ts";
 import { PLAYER } from "../../../common/constants.ts";
-import normalizeContractDemands from "./normalizeContractDemands.ts";
+import { addContract, createContract } from "../contract/index.ts";
+import { normalizeContractDemands } from "./normalizeContractDemands.ts";
 
 const SEASON = 2025;
 const NUM_TEAMS = 16;
@@ -76,9 +77,16 @@ test("a cap-rich hockey league does not bid mid-tier free agents up to the max c
 		}
 		// Cheap existing contracts on rostered players -> big cap space
 		if (p.tid >= 0) {
-			p.contract = { amount: 1500, exp: SEASON + 2 };
+			p.contracts = [];
+			addContract(
+				p,
+				createContract({
+					contract: { amount: 1500, exp: SEASON + 2 },
+					type: "unknown",
+				}),
+			);
 		} else {
-			p.contract = player.genContract(p, false);
+			p.contractDemand = player.genContract(p, false);
 		}
 		await idb.cache.players.put(p);
 	}
@@ -91,7 +99,7 @@ test("a cap-rich hockey league does not bid mid-tier free agents up to the max c
 	);
 	const midAmounts = after
 		.filter((p) => p.value < 70)
-		.map((p) => p.contract.amount);
+		.map((p) => p.contractDemand!.amount);
 
 	// Sanity: the league really is cap-rich (otherwise the test proves nothing).
 	let totalCapSpace = 0;
@@ -117,7 +125,7 @@ test("a cap-rich hockey league does not bid mid-tier free agents up to the max c
 	for (const p of after) {
 		const ceiling = player.genContract(p, false, true).amount * 1.25;
 		assert.isAtMost(
-			p.contract.amount,
+			p.contractDemand!.amount,
 			helpers.bound(helpers.roundContract(ceiling), 0, maxContract) + 1,
 		);
 	}

@@ -120,11 +120,13 @@ class GameSim extends GameSimBase {
 
 		this.playByPlay = new PlayByPlayLogger(doPlayByPlay);
 
+		this.initInjuryRates(teams, this.baseInjuryRate);
+
 		// If a team plays twice in a day, this needs to be a deep copy
 		const playoffs = g.get("phase") === PHASE.PLAYOFFS;
 		this.team = [
-			new Team(teams[0], dh, this.allStarGame, playoffs, this.baseInjuryRate),
-			new Team(teams[1], dh, this.allStarGame, playoffs, this.baseInjuryRate),
+			new Team(teams[0], dh, this.allStarGame, playoffs),
+			new Team(teams[1], dh, this.allStarGame, playoffs),
 		];
 
 		if (!neutralSite) {
@@ -2295,24 +2297,7 @@ class GameSim extends GameSimBase {
 			}
 		}
 
-		// Delete stuff that isn't needed before returning
 		for (const t of teamNums) {
-			delete this.team[t].t.compositeRating;
-			// @ts-expect-error
-			delete this.team[t].t.pace;
-
-			for (const p of this.team[t].t.player) {
-				// @ts-expect-error
-				delete p.age;
-				// @ts-expect-error
-				delete p.valueNoPot;
-				delete p.compositeRating;
-				// @ts-expect-error
-				delete p.ptModifier;
-				// @ts-expect-error
-				delete p.pFatigue;
-			}
-
 			this.team[t] = this.team[t].t as any;
 		}
 
@@ -2322,7 +2307,7 @@ class GameSim extends GameSimBase {
 			overtimes: this.overtimes,
 			team: this.team as unknown as [TeamGameSim, TeamGameSim],
 			clutchPlays: [],
-			playByPlay: this.playByPlay.getPlayByPlay(this.team),
+			playByPlay: this.playByPlay.getPlayByPlay(),
 			neutralSite: this.neutralSite,
 			scoringSummary: this.playByPlay.scoringSummary,
 		};
@@ -2391,44 +2376,26 @@ class GameSim extends GameSimBase {
 			return choice(this.team[t].depth.pitchers);
 		}) as [PlayerGameSim, PlayerGameSim];
 
-		const reversedTeamNums = [1, 0] as const;
-
-		for (const t of reversedTeamNums) {
-			const hitter = hitters[t];
-			const pitcher = pitchers[t];
-
-			this.playByPlay.logEvent({
-				type: "shootoutTeam",
-				t,
-				pid: hitter.id,
-				pitcherPid: pitcher.id,
-			});
-
-			for (let i = 0; i < this.shootoutRounds; i++) {
-				if (
-					this.shouldEndShootoutEarly(t, i, [
-						this.team[0].t.stat.sPts,
-						this.team[1].t.stat.sPts,
-					])
-				) {
-					break;
-				}
-
-				this.doShootoutShot(t, hitter, pitcher);
-			}
-		}
-
-		if (this.team[0].t.stat.sPts === this.team[1].t.stat.sPts) {
-			this.playByPlay.logEvent({
-				type: "shootoutTie",
-			});
-
-			while (this.team[0].t.stat.sPts === this.team[1].t.stat.sPts) {
-				for (const t of reversedTeamNums) {
-					this.doShootoutShot(t, hitters[t], pitchers[t]);
-				}
-			}
-		}
+		this.runShootoutShots({
+			format: "teamByTeam",
+			getSPts: () => [this.team[0].t.stat.sPts, this.team[1].t.stat.sPts],
+			onTeamStart: (t) => {
+				this.playByPlay.logEvent({
+					type: "shootoutTeam",
+					t,
+					pid: hitters[t].id,
+					pitcherPid: pitchers[t].id,
+				});
+			},
+			onTie: () => {
+				this.playByPlay.logEvent({
+					type: "shootoutTie",
+				});
+			},
+			shoot: (t) => {
+				this.doShootoutShot(t, hitters[t], pitchers[t]);
+			},
+		});
 	}
 
 	shouldIntentionalWalk() {
@@ -2693,7 +2660,7 @@ class GameSim extends GameSimBase {
 			const weight = i === -1 || playerInGame.pos === "P" ? 5 : 1;
 			const p = playerInGame.p;
 
-			const injuryRate = playerInGame.injuryRate! * weight;
+			const injuryRate = p.injuryRate * weight;
 
 			if (Math.random() < injuryRate) {
 				p.injured = true;
@@ -2784,7 +2751,6 @@ class GameSim extends GameSimBase {
 							// Tie
 							return true;
 						} else {
-							this.overtime = true;
 							this.overtimes += 1;
 						}
 					}

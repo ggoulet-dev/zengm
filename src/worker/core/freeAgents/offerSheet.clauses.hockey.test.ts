@@ -42,7 +42,7 @@ beforeAll(async () => {
 	await player.develop(rfa, 6, false, DEFAULT_LEVEL);
 	rfa.born.year = SEASON - 22;
 	rfa.rfaTid = 0;
-	rfa.contract = { amount: 4000, exp: SEASON, clause: "NMC" };
+	rfa.contractDemand = { amount: 4000, exp: SEASON, clause: "NMC" };
 
 	await resetCache({
 		players: [rfa],

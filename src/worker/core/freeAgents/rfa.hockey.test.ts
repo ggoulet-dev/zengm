@@ -34,7 +34,7 @@ const makePlayer = ({
 			gp,
 			playoffs: false,
 		})),
-		contract: { amount: 4000, exp: SEASON },
+		contractDemand: { amount: 4000, exp: SEASON },
 		value: 60,
 		rfaTid,
 	}) as any;
@@ -122,17 +122,17 @@ describe("getRfaRightsTid", () => {
 describe("tenderQualifyingOffer", () => {
 	test("sets rights and discounts the asking price to a bridge deal", () => {
 		const p = makePlayer({ age: 24 });
-		p.contract.amount = 4000;
+		p.contractDemand.amount = 4000;
 		tenderQualifyingOffer(p, 3);
 		assert.strictEqual(p.rfaTid, 3);
-		assert.strictEqual(p.contract.amount, 4000 * RFA_DEMAND_FACTOR);
+		assert.strictEqual(p.contractDemand.amount, 4000 * RFA_DEMAND_FACTOR);
 	});
 
 	test("never goes below the minimum contract", () => {
 		const p = makePlayer({ age: 24 });
-		p.contract.amount = g.get("minContract");
+		p.contractDemand.amount = g.get("minContract");
 		tenderQualifyingOffer(p, 3);
-		assert.strictEqual(p.contract.amount, g.get("minContract"));
+		assert.strictEqual(p.contractDemand.amount, g.get("minContract"));
 	});
 });
 

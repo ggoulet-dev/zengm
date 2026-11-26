@@ -12,6 +12,10 @@ import { bySport } from "../../../common/sportFunctions.ts";
 import { last, assertDefined } from "../../../common/utils.ts";
 import { getEffectivePlayThroughInjuries } from "./suspension.hockey.ts";
 import { isOnFarm } from "../team/farm.hockey.ts";
+import {
+	ALL_STAR_GAME_TIDS,
+	isAllStarTid,
+} from "../../../common/specialGames.ts";
 
 const MAX_NUM_PLAYERS_PACE = 7;
 
@@ -153,11 +157,6 @@ export const processTeam = async (
 				.filter((key) => !SKIP_PLAYER_STATS.has(key) && !key.startsWith("opp"))
 				.map((key) => [key, 0]),
 
-			// Starters will play at least 3 minutes before being subbed out, after that the default here doesn't matter
-			["courtTime", -3],
-			["benchTime", 0],
-			["energy", 1],
-
 			// Placeholders, replaced with a new array for each player below. Including them here avoids adding new properties to the object, which is slow
 			...(player.stats.byPos ?? []).map((key) => [key, []]),
 		]);
@@ -181,7 +180,7 @@ export const processTeam = async (
 		]);
 	}
 
-	const allStarGame = teamInput.tid === -1 || teamInput.tid === -2;
+	const allStarGame = isAllStarTid(teamInput.tid);
 
 	if (!allStarGame) {
 		players.sort((a, b) => a.rosterOrder - b.rosterOrder);
@@ -297,6 +296,9 @@ export const processTeam = async (
 			jerseyNumber,
 			ptModifier: p.ptModifier,
 			ovrs: rating.ovrs,
+
+			// GameSim state, not stats, so it's not part of the box score
+			energy: 1,
 		};
 
 		// Reset ptModifier for AI teams. This should not be necessary since it should always be 1, but let's be safe.
@@ -330,7 +332,7 @@ export const processTeam = async (
 						);
 					}
 
-					p2.compositeRating[k] *= await getNumConsecutiveGamesGFactor(
+					p2.compositeRating[k] *= getNumConsecutiveGamesGFactor(
 						numConsecutiveGamesG,
 						playoffs,
 						game6EliminationGameOrGame7,
@@ -351,6 +353,11 @@ export const processTeam = async (
 		}
 		if (__SPORT === "baseball") {
 			(p2 as any).pFatigue = p.pFatigue ?? 0;
+		}
+		if (__SPORT === "basketball") {
+			// Starters will play at least 3 minutes before being subbed out, after that the default here doesn't matter
+			(p2 as any).courtTime = -3;
+			(p2 as any).benchTime = 0;
 		}
 
 		// playerStats is created with Object.fromEntries and contains all properties, so that this spread is fast and produces an object with fast properties. Otherwise, with a lot of stats (like in ZGMB), it's slow to create and the object is slow to use in GameSim
@@ -418,7 +425,7 @@ const loadTeams = async (tids: number[], conditions: Conditions) => {
 		number,
 		undefined | Awaited<ReturnType<typeof processTeam>>
 	> = {};
-	if (tids.length === 2 && tids.includes(-1) && tids.includes(-2)) {
+	if (tids.length === 2 && tids.every(isAllStarTid)) {
 		// All-Star Game
 		const allStars = await allStar.getOrCreate(g.get("season"));
 		assertDefined(allStars);
@@ -443,7 +450,7 @@ const loadTeams = async (tids: number[], conditions: Conditions) => {
 		}
 
 		for (const tid of tids) {
-			const allStarsTeamInd = tid === -1 ? 0 : 1;
+			const allStarsTeamInd = tid === ALL_STAR_GAME_TIDS[0] ? 0 : 1;
 			const players = [];
 			for (const { pid } of allStars.teams[allStarsTeamInd]) {
 				const p = await idb.cache.players.get(pid);

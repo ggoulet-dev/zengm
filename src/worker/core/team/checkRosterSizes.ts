@@ -2,7 +2,7 @@ import { PLAYER, POSITION_COUNTS } from "../../../common/constants.ts";
 import { player, freeAgents } from "../index.ts";
 import rosterAutoSort from "./rosterAutoSort.ts";
 import { idb } from "../../db/index.ts";
-import { g, helpers, local } from "../../util/index.ts";
+import { g, helpers } from "../../util/index.ts";
 import type { Player } from "../../../common/types.ts";
 import {
 	getAiRosterTarget,
@@ -11,8 +11,13 @@ import {
 import { getRfaRightsTid } from "../freeAgents/rfa.hockey.ts";
 import { farmEnabled, isOnFarm } from "./farm.hockey.ts";
 import { manageFarmTeam } from "./manageFarm.hockey.ts";
+import {
+	getContractDemand,
+	getContractSummaryOrThrow,
+} from "../contract/index.ts";
 import { bySport } from "../../../common/sportFunctions.ts";
 import { last, orderBy } from "../../../common/utils.ts";
+import { userControlsTeam } from "../../util/userControlsTeam.ts";
 
 const dropPlayers = async (players: Player[], numToDrop: number) => {
 	// Automatically drop lowest value players until we reach g.get("maxRosterSize")
@@ -261,7 +266,7 @@ const checkRosterSizes = async (
 						p = await player.genRandomFreeAgent();
 					}
 
-					await player.sign(p, tid, p.contract, g.get("phase"));
+					await player.sign(p, tid, getContractDemand(p), g.get("phase"));
 					// A min-fill signing must produce an active player, even if the signee somehow carried a stale farm flag
 					delete p.farm;
 					await idb.cache.players.put(p);
@@ -290,7 +295,9 @@ const checkRosterSizes = async (
 			}
 
 			const droppable = orderBy(
-				players.filter((p) => p.contract.amount <= g.get("minContract")),
+				players.filter(
+					(p) => getContractSummaryOrThrow(p).amount <= g.get("minContract"),
+				),
 				"value",
 				"asc",
 			);
@@ -350,7 +357,7 @@ const checkRosterSizes = async (
 	for (const p of players) {
 		// Hockey RFA: tendered RFAs are not available as roster filler, their rights team re-signs them
 		if (
-			p.contract.amount === g.get("minContract") &&
+			getContractDemand(p).amount === g.get("minContract") &&
 			getRfaRightsTid(p) === undefined
 		) {
 			minFreeAgents.push(p);
@@ -365,10 +372,7 @@ const checkRosterSizes = async (
 			continue;
 		}
 
-		const userTeamAndActive =
-			g.get("userTids").includes(t.tid) &&
-			!local.autoPlayUntil &&
-			!g.get("spectator");
+		const userTeamAndActive = userControlsTeam(t.tid);
 
 		if (
 			(userTeamAndActive && userOrOther === "user") ||

@@ -2,7 +2,7 @@ import type { ValidateFunction } from "ajv";
 import Ajv from "ajv";
 import { JSONParseStream, type JSONPath } from "json-web-streams";
 import schema from "../../../build/files/league-schema.json";
-import { helpers, toUI } from "../util/index.ts";
+import { helpers, toUIWithoutWaiting } from "../util/index.ts";
 import type { Conditions } from "../../common/types.ts";
 import { fetchUserURL } from "../../common/fetchUserURL.ts";
 import {
@@ -10,17 +10,13 @@ import {
 	LEAGUE_DATABASE_VERSION,
 } from "../../common/constants.ts";
 import type { LeagueDBStoreNames } from "../db/connectLeague.ts";
+import {
+	CUMULATIVE_OBJECTS,
+	type CumulativeObjects,
+} from "../core/league/leagueFileObjects.ts";
 
-// These objects (at the root of a league file) should be emitted as a complete object, rather than individual rows from an array
-const cumulativeObjects = [
-	"gameAttributes",
-	"meta",
-	"startingSeason",
-	"version",
-] as const;
-export const CUMULATIVE_OBJECTS = new Set<string>(cumulativeObjects);
-type CumulativeObjects = (typeof cumulativeObjects)[number];
-type LeagueFileKey = LeagueDBStoreNames | CumulativeObjects;
+// releasedPlayers is only in old league files, from before p.contracts
+type LeagueFileKey = LeagueDBStoreNames | CumulativeObjects | "releasedPlayers";
 
 export const parseJSON = () => {
 	// This is an object rather than an array so we can easily confirm that all LeagueDBStoreNames are present
@@ -158,7 +154,7 @@ const getBasicInfo = async ({
 
 	const schemaErrors = [];
 
-	const reader = await stream.pipeThrough(parseJSON()).getReader();
+	const reader = stream.pipeThrough(parseJSON()).getReader();
 
 	const requiredPartsNotYetSeen = new Set();
 	for (const [key, { required }] of Object.entries(validators)) {
@@ -179,7 +175,7 @@ const getBasicInfo = async ({
 
 		if (leagueCreationID !== undefined && !basicInfo.keys.has(key)) {
 			basicInfo.keys.add(key);
-			toUI(
+			toUIWithoutWaiting(
 				"updateLocal",
 				[
 					{
@@ -215,7 +211,12 @@ const getBasicInfo = async ({
 			basicInfo.maxGid = value.gid;
 		}
 
-		if (key === "players" && value.contract?.rookie) {
+		if (
+			key === "players" &&
+			(value.contract?.rookie ||
+				value.contractDemand?.rookie ||
+				value.contracts?.some((contract: any) => contract.type === "rookie"))
+		) {
 			basicInfo.hasRookieContracts = true;
 		}
 
@@ -261,7 +262,7 @@ const getBasicInfo = async ({
 		schemaErrors.push(message);
 	}
 
-	toUI(
+	toUIWithoutWaiting(
 		"updateLocal",
 		[
 			{
@@ -288,7 +289,7 @@ export const emitProgressStream = (
 	let sizeSoFar = 0;
 	return new TransformStream({
 		start() {
-			toUI(
+			toUIWithoutWaiting(
 				"updateLocal",
 				[
 					{
@@ -310,7 +311,7 @@ export const emitProgressStream = (
 				const percent = Math.round((sizeSoFar / sizeInBytes) * 100);
 
 				if (percent > lastPercentEmitted) {
-					toUI(
+					toUIWithoutWaiting(
 						"updateLocal",
 						[
 							{

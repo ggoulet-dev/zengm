@@ -1,9 +1,12 @@
+import { getContractSummaryOrThrow } from "../contract/index.ts";
+import { getCurrentContract } from "../../../common/contracts.ts";
 import { PHASE } from "../../../common/constants.ts";
 import { player } from "../index.ts";
 import { idb } from "../../db/index.ts";
 import {
 	g,
 	helpers,
+	local,
 	logEvent,
 	toUI,
 	updatePlayMenu,
@@ -23,6 +26,8 @@ const processTrade = async (
 	rawTeams: TradeTeams,
 	initialHash: string | undefined,
 ) => {
+	local.undoLog.invalidate("transaction");
+
 	const tids: [number, number] = [rawTeams[0].tid, rawTeams[1].tid];
 	const pids: [number[], number[]] = [rawTeams[0].pids, rawTeams[1].pids];
 	const dpids: [number[], number[]] = [rawTeams[0].dpids, rawTeams[1].dpids];
@@ -77,24 +82,25 @@ const processTrade = async (
 
 		const playersToSave = [];
 		for (const p of players) {
-			p.tid = tids[k];
-
-			if (__SPORT === "hockey" && duringSeason) {
-				// Cooldown before a just-acquired player can be traded again, so teams don't instantly flip players. Same scaling as in player/sign.ts - 14 games for an 82 game season. In-season only: the counter only decrements on game days, so an off-season trade would otherwise lock the player into the next season.
-				p.gamesUntilTradable = Math.round(0.17 * g.get("numGames"));
-			}
-
-			p.ptModifier = 1; // Reset
-
 			undoInfoPlayers.set(p.pid, {
 				jerseyNumber: p.jerseyNumber,
 				ptModifier: p.ptModifier,
 				rosterOrder: p.rosterOrder,
 			});
 
+			p.tid = tids[k];
+
+			// p.gamesUntilTradable = 14; // Don't make traded players untradable
+			if (__SPORT === "hockey" && duringSeason) {
+				// Cooldown before a just-acquired player can be traded again, so teams don't instantly flip players. Same scaling as in player/sign.ts - 14 games for an 82 game season. In-season only: the counter only decrements on game days, so an off-season trade would otherwise lock the player into the next season.
+				p.gamesUntilTradable = Math.round(0.17 * g.get("numGames"));
+			}
+			p.ptModifier = 1; // Reset
+
 			// A M-NTC player who accepted a trade to a listed team has waived it
-			if (p.contract.noTradeTids?.includes(p.tid)) {
-				p.contract.noTradeTids = p.contract.noTradeTids.filter(
+			const currentContract = getCurrentContract(p);
+			if (currentContract?.noTradeTids?.includes(p.tid)) {
+				currentContract.noTradeTids = currentContract.noTradeTids.filter(
 					(tid) => tid !== p.tid,
 				);
 			}
@@ -127,10 +133,11 @@ const processTrade = async (
 
 			playersToSave.push(p);
 
+			const contract = getContractSummaryOrThrow(p);
 			teams[k].assets.push({
 				pid: p.pid,
 				name: `${p.firstName} ${p.lastName}`,
-				contract: p.contract,
+				contract,
 				ratingsIndex: p.ratings.length - 1,
 				statsIndex: p.stats.length - (duringSeason ? 0 : 1), // Used to always have 1 subtracted from it until addStatsRow was removed. This is kind of weird - statsIndex references the first stats row for the new team for trades before the playoffs end, and the last stats row for the old team for trades after the playoffs. This logic is kept just to maintain backwards compatibility, it's handled in tradeSummary.ts too.
 			});
@@ -138,7 +145,11 @@ const processTrade = async (
 			// Players who were just drafted were never really part of the team, so they don't count either
 			if (
 				teamSeason &&
-				!helpers.justDrafted(p, g.get("phase"), g.get("season"))
+				!helpers.justDrafted(
+					{ draft: p.draft, contract },
+					g.get("phase"),
+					g.get("season"),
+				)
 			) {
 				// Bad players do not actually count as a "player traded away"
 				teamSeason.numPlayersTradedAway += helpers.sigmoid(

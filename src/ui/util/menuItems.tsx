@@ -1,4 +1,6 @@
 import { toWorker } from "./toWorker.ts";
+import { autoPlayDialog } from "./autoPlayDialog.tsx";
+import { confirmDeleteAllLeagues } from "./confirmDeleteAllLeagues.tsx";
 import {
 	DAILY_SCHEDULE,
 	DEPTH_CHART_NAME,
@@ -6,7 +8,7 @@ import {
 	WEBSITE_ROOT,
 } from "../../common/constants.ts";
 import type { MenuItemLink, MenuItemHeader } from "../../common/types.ts";
-import { frivolities } from "../views/Frivolities.tsx";
+import { frivolities } from "./frivolities.ts";
 import { takeScreenshot } from "./takeScreenshot.ts";
 import { bySport } from "../../common/sportFunctions.ts";
 
@@ -85,14 +87,18 @@ export const menuItems: (MenuItemLink | MenuItemHeader)[] = [
 					path: "/new_league/random",
 					text: "New League > Random Players",
 				},
-				{
-					type: "link",
-					nonLeague: true,
-					commandPalette: true,
-					commandPaletteOnly: true,
-					path: "/new_league/legends",
-					text: "New League > Legends",
-				},
+				...(REAL_PLAYERS_INFO.legends
+					? [
+							{
+								type: "link",
+								nonLeague: true,
+								commandPalette: true,
+								commandPaletteOnly: true,
+								path: "/new_league/legends",
+								text: "New League > Legends",
+							},
+						]
+					: []),
 				{
 					type: "link",
 					nonLeague: true,
@@ -663,12 +669,25 @@ export const menuItems: (MenuItemLink | MenuItemHeader)[] = [
 				commandPalette: true,
 
 				async onClick() {
-					const response = await toWorker(
+					const info = await toWorker(
 						"toolsMenu",
-						"autoPlaySeasons",
+						"getAutoPlayDialogInfo",
 						undefined,
 					);
-					return response;
+					if (!info) {
+						return false;
+					}
+
+					const choice = await autoPlayDialog(
+						info.season,
+						info.forceHistoricalRosters,
+						info.repeatSeason,
+					);
+					if (!choice) {
+						return false;
+					}
+
+					return toWorker("toolsMenu", "autoPlaySeasons", choice);
 				},
 
 				text: "Auto Play",
@@ -837,9 +856,10 @@ export const menuItems: (MenuItemLink | MenuItemHeader)[] = [
 				commandPalette: true,
 
 				async onClick(): Promise<false> {
-					const response = await toWorker("toolsMenu", "resetDb", undefined);
+					const type = await confirmDeleteAllLeagues();
 
-					if (response) {
+					if (type) {
+						await toWorker("toolsMenu", "resetDb", type);
 						window.location.reload();
 					}
 

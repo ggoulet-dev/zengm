@@ -1,57 +1,46 @@
 import { idb } from "../../db/index.ts";
 import type { ContractInfo } from "../../../common/types.ts";
 import { capHit } from "./farm.hockey.ts";
+import { getCurrentContract } from "../../../common/contracts.ts";
+import { getOwedContracts, getPayrollAmount } from "../contract/index.ts";
 
 /**
  * Get the total current payroll for a team.
  *
- * This includes players who have been released but are still owed money from their old contracts.
+ * This includes players who have been released but are still owed money from their old contracts. Players on the roster who haven't signed yet, like some draft picks, don't count until they sign.
  *
- * By default this is the salary cap view: farm players get buried-contract relief. Pass noFarmRelief for the cash view (players in the minors still get paid their full salary).
+ * This is the salary cap view: farm players get buried-contract relief. The cash view (full salaries) is contract.payContracts.
  *
  * @memberOf core.team
  * @param {number | ContractInfo[]} tid Team ID, or a list of contracts from getContracts.
+ * @param {number | undefined} season Only with a team ID. If defined, the payroll for that season, otherwise for the first season that's not fully paid yet.
  * @return {Promise.<number>} Resolves to payroll in thousands of dollars.
  */
 const getPayroll = async (
 	input: number | ContractInfo[],
 	season?: number,
-	opts?: { noFarmRelief?: boolean },
 ): Promise<number> => {
 	let payroll = 0;
 
 	if (typeof input === "number") {
 		const tid = input;
-		const players = await idb.cache.players.indexGetAll("playersByTid", tid);
-		const releasedPlayers = await idb.cache.releasedPlayers.indexGetAll(
-			"releasedPlayersByTid",
-			tid,
-		);
-
-		for (const p of players) {
-			if (season === undefined || p.contract.exp >= season) {
-				payroll += opts?.noFarmRelief
-					? p.contract.amount
-					: capHit(p.contract.amount, p.farm);
+		for (const p of await idb.cache.players.indexGetAll("playersByTid", tid)) {
+			const contract = getCurrentContract(p);
+			if (contract) {
+				payroll += capHit(getPayrollAmount(contract, season), p.farm);
 			}
 		}
-
-		// Dead money from released players always counts in full
-		for (const p of releasedPlayers) {
-			if (season === undefined || p.contract.exp >= season) {
-				payroll += p.contract.amount;
-			}
+		// Dead money always counts in full, whatever p.farm says: he may be on another organization's farm
+		for (const { contract } of await getOwedContracts(tid)) {
+			payroll += getPayrollAmount(contract, season);
 		}
 	} else {
 		if (season !== undefined) {
 			throw new Error("season parameter is not supported");
 		}
 
-		const contracts = input;
-		for (const contract of contracts) {
-			payroll += opts?.noFarmRelief
-				? contract.amount
-				: capHit(contract.amount, contract.farm);
+		for (const contract of input) {
+			payroll += capHit(contract.amount, contract.farm);
 		}
 	}
 

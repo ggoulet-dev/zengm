@@ -1,4 +1,4 @@
-import type { SuperCol } from "../ui/components/DataTable/index.tsx";
+import type { SuperCol } from "./types.ts";
 import { bySport } from "./sportFunctions.ts";
 import * as constantsBaseball from "./constants.baseball.ts";
 import * as constantsBasketball from "./constants.basketball.ts";
@@ -40,7 +40,7 @@ export const DRAFT_BY_TEAM_OVR = bySport({
 	hockey: true,
 });
 
-export const LEAGUE_DATABASE_VERSION = 74;
+export const LEAGUE_DATABASE_VERSION = 75;
 
 export const NO_LOTTERY_DRAFT_TYPES = new Set<DraftType>([
 	"freeAgents",
@@ -67,6 +67,14 @@ export const REMAINING_PLAYOFF_TEAMS_PHASES = new Set<Phase>([
 	PHASE.REGULAR_SEASON,
 	PHASE.AFTER_TRADE_DEADLINE,
 	PHASE.PLAYOFFS,
+]);
+
+export const PHASES_WHERE_TEAMS_CAN_BE_DISABLED = new Set<Phase>([
+	PHASE.PRESEASON,
+	PHASE.DRAFT_LOTTERY,
+	PHASE.AFTER_DRAFT,
+	PHASE.RESIGN_PLAYERS,
+	PHASE.FREE_AGENCY,
 ]);
 
 export const PLAYER = {
@@ -214,6 +222,17 @@ export const DEFAULT_DIVS = bySport({
 	football: constantsFootball.DEFAULT_DIVS,
 	hockey: constantsHockey.DEFAULT_DIVS,
 });
+
+// Formulas that scale with the salary cap were tuned for these values, which were defaultGameAttributes.salaryCap at the time. They're frozen, because otherwise those formulas would need to be retuned whenever the default changes.
+export const SALARY_CAP_SCALE = bySport({
+	baseball: 175000,
+	basketball: 90000,
+	football: 200000,
+	hockey: 80000,
+});
+
+// Some older formulas use the basketball value for every sport
+export const SALARY_CAP_SCALE_LEGACY = 90000;
 
 export const DEFAULT_STADIUM_CAPACITY = bySport({
 	baseball: 50000,
@@ -407,6 +426,8 @@ export const ALL_STAR_GAME_ONLY = bySport({
 
 export const DEFAULT_PHASE_CHANGE_REDIRECTS = [1, 3, 4, 5, 7, 8] as Phase[];
 
+export const DEFAULT_GAME_PREDICTION = "probability";
+
 export const EXHIBITION_GAME_SETTINGS = [
 	"maxOvertimes",
 	"shootoutRounds",
@@ -588,7 +609,7 @@ export const ERROR_MESSAGE_ONE_TAB =
 	"Your browser only supports opening a league in one tab at a time. If this league is not open in another tab, please wait a few seconds and reload.";
 export const ERROR_MESSAGE_UNDEFINED_SEASON =
 	"Undefined season - an error may have occurred while creating this league";
-export const ERROR_MESSSAGE_LEAGUE_NOT_FOUND = "League not found.";
+export const ERROR_MESSAGE_LEAGUE_NOT_FOUND = "League not found.";
 
 export const TEAM_AWARD_INFO:
 	| {

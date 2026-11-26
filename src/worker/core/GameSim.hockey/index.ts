@@ -20,7 +20,6 @@ import {
 	penaltyTypes,
 } from "../GameSim.hockey/penalties.ts";
 import PenaltyBox from "./PenaltyBox.ts";
-import getInjuryRate from "../GameSim.basketball/getInjuryRate.ts";
 import GameSimBase from "../GameSim/GameSimBase.ts";
 import { maxBy, orderBy, range } from "../../../common/utils.ts";
 import { getStartingAndBackupGoalies } from "./getStartingAndBackupGoalies.ts";
@@ -270,6 +269,7 @@ class GameSim extends GameSimBase {
 
 		this.playByPlay = new PlayByPlayLogger(doPlayByPlay);
 		this.team = teams; // If a team plays twice in a day, this needs to be a deep copy
+		this.initInjuryRates(this.team, this.baseInjuryRate);
 
 		this.synergyFactor = 1;
 
@@ -603,13 +603,11 @@ class GameSim extends GameSimBase {
 		// Simulate the game up to the end of regulation
 		this.simRegulation();
 
-		let numOvertimes = 0;
 		while (
 			this.team[0].stat.pts === this.team[1].stat.pts &&
-			numOvertimes < this.maxOvertimes
+			this.overtimes < this.maxOvertimes
 		) {
 			this.simOvertime();
-			numOvertimes += 1;
 		}
 
 		this.doShootout();
@@ -619,34 +617,13 @@ class GameSim extends GameSimBase {
 			clock: this.clock,
 		});
 
-		// Delete stuff that isn't needed before returning
-		for (const t of teamNums) {
-			delete this.team[t].compositeRating;
-			// @ts-expect-error
-			delete this.team[t].pace;
-
-			for (const p of this.team[t].player) {
-				// @ts-expect-error
-				delete p.age;
-				// @ts-expect-error
-				delete p.valueNoPot;
-				delete p.compositeRating;
-				// @ts-expect-error
-				delete p.ptModifier;
-				delete p.stat.benchTime;
-				delete p.stat.courtTime;
-				delete p.stat.energy;
-				delete p.numConsecutiveGamesG;
-			}
-		}
-
 		const out = {
 			gid: this.id,
 			day: this.day,
 			overtimes: this.overtimes,
 			team: this.team,
 			clutchPlays: this.clutchPlays,
-			playByPlay: this.playByPlay.getPlayByPlay(this.team),
+			playByPlay: this.playByPlay.getPlayByPlay(),
 			neutralSite: this.neutralSite,
 			scoringSummary: this.playByPlay.scoringSummary,
 			majorPenalties: this.majorPenalties,
@@ -707,8 +684,6 @@ class GameSim extends GameSimBase {
 		this.team[1].stat.sPts = 0;
 		this.team[1].stat.sAtt = 0;
 
-		const reversedTeamNums = [1, 0] as const;
-
 		this.playByPlay.logEvent({
 			type: "shootoutStart",
 			rounds: this.shootoutRounds,
@@ -746,39 +721,22 @@ class GameSim extends GameSimBase {
 		// Scorers in order, to find the deciding goal after the shootout ends
 		const scorers: [PlayerGameSim[], PlayerGameSim[]] = [[], []];
 
-		SHOOTOUT_ROUNDS: for (let i = 0; i < this.shootoutRounds; i++) {
-			for (const t of reversedTeamNums) {
+		this.runShootoutShots({
+			format: "alternating",
+			getSPts: () => [this.team[0].stat.sPts, this.team[1].stat.sPts],
+			onTie: () => {
+				this.playByPlay.logEvent({
+					type: "shootoutTie",
+					clock: this.clock,
+				});
+			},
+			shoot: (t) => {
 				const p = getNextSkater(t);
 				if (this.doShootoutShot(t, p, goalies[t])) {
 					scorers[t].push(p);
 				}
-
-				if (
-					this.shouldEndShootoutEarly(t, i, [
-						this.team[0].stat.sPts,
-						this.team[1].stat.sPts,
-					])
-				) {
-					break SHOOTOUT_ROUNDS;
-				}
-			}
-		}
-
-		if (this.team[0].stat.sPts === this.team[1].stat.sPts) {
-			this.playByPlay.logEvent({
-				type: "shootoutTie",
-				clock: this.clock,
-			});
-
-			while (this.team[0].stat.sPts === this.team[1].stat.sPts) {
-				for (const t of reversedTeamNums) {
-					const p = getNextSkater(t);
-					if (this.doShootoutShot(t, p, goalies[t])) {
-						scorers[t].push(p);
-					}
-				}
-			}
-		}
+			},
+		});
 
 		const winner = this.team[0].stat.sPts > this.team[1].stat.sPts ? 0 : 1;
 		const loser = winner === 0 ? 1 : 0;
@@ -856,7 +814,6 @@ class GameSim extends GameSimBase {
 		this.minutesSinceLineChange[1].F = 0;
 		this.minutesSinceLineChange[1].D = 0;
 
-		this.overtime = true;
 		this.overtimes += 1;
 		this.team[0].stat.ptsQtrs.push(0);
 		this.team[1].stat.ptsQtrs.push(0);
@@ -915,7 +872,7 @@ class GameSim extends GameSimBase {
 		const hitter = this.pickPlayer(t, "enforcer", ["C", "W", "D"]);
 		const target = this.pickPlayer(t2, undefined, ["C", "W", "D"]);
 
-		target.stat.energy += -0.5;
+		target.energy += -0.5;
 
 		this.recordStat(t, hitter, "hit", 1);
 		this.playByPlay.logEvent({
@@ -960,7 +917,7 @@ class GameSim extends GameSimBase {
 		target: PlayerGameSim,
 	) {
 		// Fights basically never happen in overtime (and 3-on-3 makes them even less plausible). Goalies never fight here either - hitter/target are skaters by construction (pickPlayer with ["C", "W", "D"]).
-		if (this.overtime || this.allStarGame) {
+		if (this.overtimes > 0 || this.allStarGame) {
 			return false;
 		}
 
@@ -1282,7 +1239,7 @@ class GameSim extends GameSimBase {
 			SHOT_MISS_BASE -
 				SHOT_MISS_SCORING *
 					shooter.compositeRating.scoring *
-					fatigue(shooter.stat.energy)
+					fatigue(shooter.energy)
 		) {
 			this.playByPlay.logEvent({
 				type: "miss",
@@ -1467,7 +1424,7 @@ class GameSim extends GameSimBase {
 
 		this.penaltyBox.goal(this.o);
 
-		if (this.overtime) {
+		if (this.overtimes > 0) {
 			// Sudden death, so this goal wins the game
 			const overtimePart =
 				this.overtimes > 1
@@ -1749,7 +1706,7 @@ class GameSim extends GameSimBase {
 		}
 
 		if (outcome === "goal") {
-			if (this.overtime) {
+			if (this.overtimes > 0) {
 				// Sudden death overtime
 				return;
 			}
@@ -1934,7 +1891,7 @@ class GameSim extends GameSimBase {
 	) {
 		const otRating = (p: PlayerGameSim) =>
 			((p.compositeRating.scoring + p.compositeRating.playmaker) / 2) *
-			fatigue(p.stat.energy);
+			fatigue(p.energy);
 
 		const candidates = this.lines[t][pos]
 			.flat()
@@ -2329,7 +2286,7 @@ class GameSim extends GameSimBase {
 				}
 			}
 
-			for (const pos of helpers.keys(this.playersOnIce[t])) {
+			for (const pos of POSITIONS) {
 				for (const p of this.playersOnIce[t][pos]) {
 					if (options.type === "starters") {
 						this.recordStat(t, p, "gs");
@@ -2339,7 +2296,7 @@ class GameSim extends GameSimBase {
 			}
 
 			if (substitutions || options.type === "starters") {
-				for (const pos of helpers.keys(this.playersOnIce[t])) {
+				for (const pos of POSITIONS) {
 					for (const p of this.playersOnIce[t][pos]) {
 						const stat = pos === "G" ? "gpGoalie" : "gpSkater";
 						if (p.stat[stat] === 0) {
@@ -2370,7 +2327,7 @@ class GameSim extends GameSimBase {
 		const onField = new Set<number>();
 		const playersOnBench: [PlayerGameSim[], PlayerGameSim[]] = [[], []];
 		for (const t of teamNums) {
-			for (const pos of helpers.keys(this.playersOnIce[t])) {
+			for (const pos of POSITIONS) {
 				for (const p of this.playersOnIce[t][pos]) {
 					onField.add(p.id);
 				}
@@ -2403,7 +2360,7 @@ class GameSim extends GameSimBase {
 				strengthType = "pp";
 			}
 
-			for (const pos of helpers.keys(this.playersOnIce[t])) {
+			for (const pos of POSITIONS) {
 				for (const p of this.playersOnIce[t][pos]) {
 					p.stat.min += possessionTime;
 					this.team[t].stat.min += possessionTime;
@@ -2416,26 +2373,23 @@ class GameSim extends GameSimBase {
 					} else if (strengthType === "sh") {
 						p.stat.shMin += possessionTime;
 					}
-					p.stat.courtTime += possessionTime;
 
 					if (pos === "G") {
 						p.stat.gMin += possessionTime;
 					}
 
 					// This used to be 0.04. Increase more to lower PT
-					p.stat.energy += -0.25 * possessionTime;
+					p.energy += -0.25 * possessionTime;
 
-					if (p.stat.energy < 0) {
-						p.stat.energy = 0;
+					if (p.energy < 0) {
+						p.energy = 0;
 					}
 				}
 			}
 
 			for (const p of this.playersOnBench![t]) {
-				p.stat.benchTime += possessionTime;
-
 				// Any player on the bench is full strength the next time he comes on
-				p.stat.energy = 1;
+				p.energy = 1;
 			}
 		}
 	}
@@ -2498,13 +2452,9 @@ class GameSim extends GameSimBase {
 			}
 		} else {
 			for (const t of teamNums) {
-				for (const pos of helpers.keys(this.playersOnIce[t])) {
+				for (const pos of POSITIONS) {
 					for (const p of this.playersOnIce[t][pos]) {
-						let injuryRate = getInjuryRate(
-							this.baseInjuryRate,
-							p.age,
-							p.injury.gamesRemaining > 0,
-						);
+						let injuryRate = p.injuryRate;
 
 						// Fewer injuries for G
 						if (pos === "G") {
@@ -2552,9 +2502,7 @@ class GameSim extends GameSimBase {
 						const injuryFactor = p.injured ? 0.5 : 1;
 
 						return (
-							(p.compositeRating[rating] *
-								fatigue(p.stat.energy) *
-								injuryFactor) **
+							(p.compositeRating[rating] * fatigue(p.energy) * injuryFactor) **
 							power
 						);
 					}
@@ -2569,7 +2517,7 @@ class GameSim extends GameSimBase {
 	) {
 		const p = maxBy(
 			getPlayers(this.playersOnIce[t], positions),
-			(p) => p.compositeRating[rating] * fatigue(p.stat.energy),
+			(p) => p.compositeRating[rating] * fatigue(p.energy),
 		);
 
 		return p!;
@@ -2613,13 +2561,12 @@ class GameSim extends GameSimBase {
 					// Power play goals don't count for +/-
 					if (s !== "ppG") {
 						for (const t2 of teamNums) {
-							const currentlyOnIce = Object.values(
-								this.playersOnIce[t2],
-							).flat();
-							for (const p2 of currentlyOnIce) {
-								const pm = t2 === t ? 1 : -1;
-								p2.stat.pm += pm;
-								this.playByPlay.logStat(t2, p2.id, "pm", pm);
+							const pm = t2 === t ? 1 : -1;
+							for (const pos of POSITIONS) {
+								for (const p2 of this.playersOnIce[t2][pos]) {
+									p2.stat.pm += pm;
+									this.playByPlay.logStat(t2, p2.id, "pm", pm);
+								}
 							}
 						}
 					}

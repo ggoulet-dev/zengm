@@ -19,7 +19,7 @@ import {
 	penaltySegments,
 	scrimmageToFieldPos,
 	type SportState,
-} from "../util/processLiveGameEvents.football.tsx";
+} from "../util/LiveGamePlayback.football.tsx";
 import { OverlayTrigger, Popover } from "react-bootstrap";
 import type { PlayByPlayEventScore } from "../../worker/core/GameSim.football/PlayByPlayLogger.ts";
 import { range } from "../../common/utils.ts";
@@ -31,6 +31,7 @@ import {
 } from "../util/boxScoreDisplayOrder.ts";
 import { getPeriodName } from "../../common/getPeriodName.ts";
 import { filterPlayerStats } from "../../common/filterPlayerStats.ts";
+import { isAllStarTid } from "../../common/specialGames.ts";
 
 type Team = {
 	abbrev: string;
@@ -153,7 +154,7 @@ const StatsTableIndividual = ({
 		),
 	});
 
-	const allStarGame = t.tid === -1 || t.tid === -2;
+	const allStarGame = isAllStarTid(t.tid);
 	const players = t.players
 		.map((p) => {
 			return {
@@ -838,7 +839,7 @@ const FieldAndDrive = ({
 					<>
 						<VerticalLine
 							color={blue}
-							yards={sportState.scrimmage ?? sportState.scrimmage}
+							yards={sportState.scrimmage}
 							driveDirection={driveDirection}
 						/>
 						{!sportState.awaitingKickoff ? (

@@ -18,7 +18,7 @@ const genPlayers = (tid: number, positions: string[]) =>
 		p.ratings[0]!.pos = pos;
 
 		// Min contracts, so the salary cap warning never fires
-		p.contract.amount = g.get("minContract");
+		p.contractDemand!.amount = g.get("minContract");
 
 		return p;
 	});

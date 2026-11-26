@@ -1,6 +1,8 @@
 import { assert, beforeAll, describe, test } from "vitest";
 import { g, helpers } from "../../util/index.ts";
 import { player, team } from "../index.ts";
+import { addContract, createContract } from "../contract/index.ts";
+import { getCurrentContract } from "../../../common/contracts.ts";
 import { resetCache, resetG } from "../../../test/helpers.ts";
 import { DEFAULT_LEVEL } from "../../../common/budgetLevels.ts";
 import { PHASE } from "../../../common/constants.ts";
@@ -20,7 +22,11 @@ const makeVeteran = (
 	{ age = 30, pid = 0 }: { age?: number; pid?: number } = {},
 ) => {
 	const p = player.generate(0, age, 2010, true, DEFAULT_LEVEL);
-	p.contract.clause = clause;
+	p.contractDemand!.clause = clause;
+	addContract(
+		p,
+		createContract({ contract: p.contractDemand!, type: "unknown" }),
+	);
 	return { ...p, pid } as Player;
 };
 
@@ -66,7 +72,7 @@ const countConsents = async (clause: "NTC" | "NMC", toTid: number) => {
 describe("decideTradeConsent", () => {
 	test("a M-NTC player refuses listed teams and accepts the others", async () => {
 		const p = makeVeteran("MNTC");
-		p.contract.noTradeTids = [WEAK];
+		getCurrentContract(p)!.noTradeTids = [WEAK];
 
 		const refusal = await decideTradeConsent(p, WEAK);
 		assert.strictEqual(refusal.ok, false);
@@ -82,7 +88,7 @@ describe("decideTradeConsent", () => {
 	test("nothing is blocked when the flag is off", async () => {
 		g.setWithoutSavingToDB("contractClauses", false);
 		const p = makeVeteran("MNTC");
-		p.contract.noTradeTids = [WEAK];
+		getCurrentContract(p)!.noTradeTids = [WEAK];
 		assert.strictEqual((await decideTradeConsent(p, WEAK)).ok, true);
 		g.setWithoutSavingToDB("contractClauses", true);
 	});
@@ -104,9 +110,9 @@ describe("decideTradeConsent", () => {
 
 test("filterConsenting drops the players who refuse", async () => {
 	const listed = makeVeteran("MNTC", { pid: 100 });
-	listed.contract.noTradeTids = [WEAK];
+	getCurrentContract(listed)!.noTradeTids = [WEAK];
 	const free = makeVeteran("MNTC", { pid: 101 });
-	free.contract.noTradeTids = [];
+	getCurrentContract(free)!.noTradeTids = [];
 
 	const kept = await filterConsenting([listed, free], WEAK);
 	assert.deepEqual(

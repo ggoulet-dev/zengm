@@ -1,14 +1,7 @@
-import {
-	afterEach,
-	assert,
-	beforeAll,
-	beforeEach,
-	describe,
-	test,
-} from "vitest";
+import { assert, beforeAll, beforeEach, describe, test } from "vitest";
 import { resetCache, resetG } from "../../test/helpers.ts";
-import { player } from "../core/index.ts";
-import { g } from "../util/index.ts";
+import { player, team } from "../core/index.ts";
+import { g, helpers } from "../util/index.ts";
 import { idb } from "./index.ts";
 import { DEFAULT_LEVEL } from "../../common/budgetLevels.ts";
 
@@ -63,11 +56,6 @@ describe("flush", () => {
 		await resetCache({}, { stubFlush: false });
 	});
 
-	afterEach(() => {
-		// @ts-expect-error
-		idb.league = undefined;
-	});
-
 	const mockLeague = ({
 		failPut,
 		failTransaction,
@@ -90,7 +78,7 @@ describe("flush", () => {
 			resolve();
 		}
 
-		idb.league = {
+		idb.cache._db = {
 			transaction: () => ({
 				abort: () => {
 					info.aborted = true;
@@ -129,7 +117,7 @@ describe("flush", () => {
 		const error = await errorPromise;
 		assert.strictEqual(error?.message, "Transaction failed");
 
-		assert(idb.cache._dirty);
+		assert(idb.cache.dirty);
 		assert.deepStrictEqual([...idb.cache._deletes.messages], [1]);
 		assert.deepStrictEqual([...idb.cache._dirtyRecords.messages], [2]);
 
@@ -141,7 +129,7 @@ describe("flush", () => {
 			info2.puts.map((record) => record.mid),
 			[2],
 		);
-		assert(!idb.cache._dirty);
+		assert(!idb.cache.dirty);
 		assert.strictEqual(idb.cache._deletes.messages.size, 0);
 		assert.strictEqual(idb.cache._dirtyRecords.messages.size, 0);
 	});
@@ -184,8 +172,143 @@ describe("flush", () => {
 		assert.strictEqual(error?.message, "Put failed");
 		assert(info.aborted);
 
-		assert(idb.cache._dirty);
+		assert(idb.cache.dirty);
 		assert.deepStrictEqual([...idb.cache._deletes.messages], [1]);
 		assert.deepStrictEqual([...idb.cache._dirtyRecords.messages], [2]);
+	});
+});
+
+describe("multiEntry index", () => {
+	const getOwedPids = async (tid: number) => {
+		const players = await idb.cache.players.indexGetAll(
+			"playersByOwedByTid",
+			tid,
+		);
+		return players.map((p) => p.pid).sort((a, b) => a - b);
+	};
+
+	beforeEach(async () => {
+		resetG();
+
+		const players = [0, 1, 2].map(() =>
+			player.generate(g.get("userTid"), 30, 2017, true, DEFAULT_LEVEL),
+		);
+		players[0]!.owedByTids = [3, 5];
+		players[1]!.owedByTids = [5];
+		await resetCache({ players });
+	});
+
+	test("index a row under each value", async () => {
+		assert.deepStrictEqual(await getOwedPids(3), [0]);
+		assert.deepStrictEqual(await getOwedPids(5), [0, 1]);
+		assert.deepStrictEqual(await getOwedPids(7), []);
+	});
+
+	test("index a row once if a value is repeated", async () => {
+		const p = (await idb.cache.players.get(2))!;
+		p.owedByTids = [7, 7];
+		await idb.cache.players.put(p);
+		assert.deepStrictEqual(await getOwedPids(7), [2]);
+	});
+
+	test("update when a value is added to a row in place", async () => {
+		const p = (await idb.cache.players.get(1))!;
+		p.owedByTids!.push(3);
+		await idb.cache.players.put(p);
+		assert.deepStrictEqual(await getOwedPids(3), [0, 1]);
+	});
+
+	test("update when a value is removed from a row in place", async () => {
+		const p = (await idb.cache.players.get(0))!;
+		p.owedByTids = [5];
+		await idb.cache.players.put(p);
+		assert.deepStrictEqual(await getOwedPids(3), []);
+		assert.deepStrictEqual(await getOwedPids(5), [0, 1]);
+
+		delete p.owedByTids;
+		await idb.cache.players.put(p);
+		assert.deepStrictEqual(await getOwedPids(5), [1]);
+	});
+
+	test("update when a row is replaced by a different object with no values", async () => {
+		const p = (await idb.cache.players.get(0))!;
+		const p2 = { ...p };
+		delete p2.owedByTids;
+		await idb.cache.players.put(p2);
+		assert.deepStrictEqual(await getOwedPids(3), []);
+		assert.deepStrictEqual(await getOwedPids(5), [1]);
+	});
+
+	test("don't return a row twice from a range query", async () => {
+		const players = await idb.cache.players.indexGetAll(
+			"playersByOwedByTid",
+			[0, 10],
+		);
+		assert.deepStrictEqual(
+			players.map((p) => p.pid).sort((a, b) => a - b),
+			[0, 1],
+		);
+	});
+});
+
+describe("unique index", () => {
+	beforeEach(async () => {
+		resetG();
+
+		const teamsDefault = helpers.getTeamsDefault();
+		await resetCache({
+			teamSeasons: [0, 1].map((tid) => team.genSeasonRow(teamsDefault[tid]!)),
+		});
+	});
+
+	test("throw when adding a row with the same key as another row", async () => {
+		const teamSeason = await idb.cache.teamSeasons.indexGet(
+			"teamSeasonsByTidSeason",
+			[0, g.get("season")],
+		);
+		assert(teamSeason);
+
+		const { rid, ...duplicate } = teamSeason;
+
+		let error;
+		try {
+			await idb.cache.teamSeasons.add(duplicate);
+		} catch (error_) {
+			error = error_;
+		}
+		assert(error instanceof Error);
+		assert.match(error.message, /Duplicate key/);
+		assert.strictEqual((await idb.cache.teamSeasons.getAll()).length, 2);
+	});
+
+	test("allow replacing a row with a new object with the same primary key", async () => {
+		const teamSeason = await idb.cache.teamSeasons.indexGet(
+			"teamSeasonsByTidSeason",
+			[0, g.get("season")],
+		);
+		assert(teamSeason);
+
+		await idb.cache.teamSeasons.put({ ...teamSeason, won: 5 });
+
+		const teamSeason2 = await idb.cache.teamSeasons.indexGet(
+			"teamSeasonsByTidSeason",
+			[0, g.get("season")],
+		);
+		assert.strictEqual(teamSeason2?.won, 5);
+	});
+
+	test("allow a key that another row had before it was changed in place", async () => {
+		const teamSeason = await idb.cache.teamSeasons.indexGet(
+			"teamSeasonsByTidSeason",
+			[0, g.get("season")],
+		);
+		assert(teamSeason);
+
+		const { rid, ...newTeamSeason } = teamSeason;
+		teamSeason.season -= 1;
+
+		await idb.cache.teamSeasons.add(newTeamSeason);
+		await idb.cache.teamSeasons.put(teamSeason);
+		assert.strictEqual((await idb.cache.teamSeasons.getAll()).length, 3);
 	});
 });

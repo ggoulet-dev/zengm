@@ -1,3 +1,6 @@
+import { getCurrentContract } from "../../../common/contracts.ts";
+import { contractToSummary } from "../contract/index.ts";
+import { getContractStartSeason } from "../../util/getContractStartSeason.ts";
 import { PHASE } from "../../../common/constants.ts";
 import { CLAUSE_VALUE_PENALTY } from "../../../common/constants.hockey.ts";
 import { clausesEnabled } from "../player/clause.hockey.ts";
@@ -6,7 +9,8 @@ import { idb } from "../../db/index.ts";
 import { g, helpers, local } from "../../util/index.ts";
 import type {
 	TradePickValues,
-	PlayerContract,
+	Player,
+	FlatContractInfo,
 	PlayerInjury,
 	DraftPick,
 	Team,
@@ -245,8 +249,32 @@ const MAX_VALUE = bySport({
 	football: 3,
 	hockey: 2,
 });
+// Like getContractSummary, but for a contract that has different amounts in different seasons, amount is the average of the remaining seasons
+const getContractForValuation = (p: Player) => {
+	if (p.contractDemand) {
+		return p.contractDemand;
+	}
+
+	const contract = getCurrentContract(p);
+	if (!contract) {
+		throw new Error(
+			`No contract or contract demand for ${p.firstName} ${p.lastName} (pid ${p.pid})`,
+		);
+	}
+
+	const summary = contractToSummary(contract);
+	const remainingAmounts = contract.amounts.slice(
+		Math.max(0, getContractStartSeason() - contract.start),
+	);
+	if (remainingAmounts.length > 0) {
+		summary.amount =
+			Math.sumPrecise(remainingAmounts) / remainingAmounts.length;
+	}
+	return summary;
+};
+
 const getContractValue = (
-	contract: PlayerContract,
+	contract: FlatContractInfo,
 	normalizedValue: number,
 ) => {
 	const season = g.get("season");
@@ -305,7 +333,7 @@ const getPlayers = async ({
 	pidsRemove: number[];
 	tid: number;
 	tradingPartnerTid?: number;
-	contractOverride?: { pid: number; contract: PlayerContract };
+	contractOverride?: { pid: number; contract: FlatContractInfo };
 	valueScale: ValueScale | undefined;
 
 	// Hockey: lineup moves of the trade, see getTradeFit
@@ -346,13 +374,18 @@ const getPlayers = async ({
 			fudgedValue *= fudgeFactor;
 		}
 
+		const contract = getContractForValuation(p);
 		remove.push({
 			type: "player",
 			value: fudgedValue,
-			contractValue: getContractValue(p.contract, value),
+			contractValue: getContractValue(contract, value),
 			injury: p.injury,
 			age: g.get("season") - p.born.year,
-			justDrafted: helpers.justDrafted(p, phase, season),
+			justDrafted: helpers.justDrafted(
+				{ draft: p.draft, contract },
+				phase,
+				season,
+			),
 		});
 	}
 
@@ -368,15 +401,18 @@ const getPlayers = async ({
 			const contract =
 				contractOverride && contractOverride.pid === pid
 					? contractOverride.contract
-					: p.contract;
-
+					: getContractForValuation(p);
 			add.push({
 				type: "player",
 				value,
 				contractValue: getContractValue(contract, value),
 				injury: p.injury,
 				age: g.get("season") - p.born.year,
-				justDrafted: helpers.justDrafted(p, phase, season),
+				justDrafted: helpers.justDrafted(
+					{ draft: p.draft, contract },
+					phase,
+					season,
+				),
 			});
 		}
 	}
@@ -673,7 +709,8 @@ const shiftProbs = (probs: number[], shift: number) => {
 
 	const maxIndex = probs.length - 1;
 	const shifted = new Array<number>(probs.length).fill(0);
-	for (const [i, prob] of probs.entries()) {
+	for (let i = 0; i < probs.length; i++) {
+		const prob = probs[i]!;
 		if (prob > 0) {
 			// If it's between two positions, split it between them
 			const index = i + shift;
@@ -735,13 +772,18 @@ const getPickProbs = async (
 		pickEstimates.season,
 	);
 
+	if (slotProbs.length !== slotPickProbs.length) {
+		throw new Error("slotProbs and slotPickProbs have different lengths");
+	}
+
+	// Index loops rather than Iterator.zip and entries(), because this runs many times for every trade evaluation, and those are much slower here
 	const pickProbs = new Array<number>(slotProbs.length).fill(0);
-	for (const [slotProb, probs] of Iterator.zip([slotProbs, slotPickProbs], {
-		mode: "strict",
-	})) {
+	for (let slot = 0; slot < slotProbs.length; slot++) {
+		const slotProb = slotProbs[slot]!;
 		if (slotProb > 0) {
-			for (const [i, prob] of probs.entries()) {
-				pickProbs[i]! += slotProb * prob;
+			const probs = slotPickProbs[slot]!;
+			for (let i = 0; i < probs.length; i++) {
+				pickProbs[i]! += slotProb * probs[i]!;
 			}
 		}
 	}
@@ -838,11 +880,7 @@ const getPickInfo = async (
 
 	let contractValue = getContractValue(
 		{
-			// Could be undefined if there are picks beyond numDraftRounds
-			amount:
-				rookieSalaries[estPick - 1] ??
-				rookieSalaries.at(-1) ??
-				g.get("minContract"),
+			amount: draft.getRookieSalaryByPickNumber(estPick, rookieSalaries),
 			exp: season + 2,
 		},
 		getPickValue(cache, season, estPick),
@@ -1383,7 +1421,7 @@ export class ValueChangeCalculator {
 		dpidsAdd: number[];
 		dpidsRemove: number[];
 		tradingPartnerTid: number | undefined;
-		contractOverride?: { pid: number; contract: PlayerContract };
+		contractOverride?: { pid: number; contract: FlatContractInfo };
 
 		// Hockey: price what the trade does to the lineup, for trade paths only
 		tradeFit?: boolean;

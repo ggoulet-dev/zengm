@@ -5,7 +5,7 @@ import type { PlayByPlayEventOutput as BasketballEvent } from "../GameSim.basket
 import type { PlayByPlayEventOutput as HockeyEvent } from "../GameSim.hockey/PlayByPlayLogger.ts";
 import type { TeamNum } from "../../../common/types.ts";
 
-type PlayByPlayEventStat = {
+export type PlayByPlayEventStat = {
 	type: "stat";
 	t: TeamNum;
 	pid: number | undefined | null;
@@ -15,10 +15,13 @@ type PlayByPlayEventStat = {
 
 type PlayByPlayEventInit = {
 	type: "init";
-	boxScore: unknown;
 };
 
-type SportEvent = FootballEvent | BaseballEvent | BasketballEvent | HockeyEvent;
+export type SportEvent =
+	| FootballEvent
+	| BaseballEvent
+	| BasketballEvent
+	| HockeyEvent;
 
 export type PlayByPlayEvent<T extends SportEvent> =
 	| T
@@ -47,7 +50,7 @@ export abstract class PlayByPlayLoggerBase<T extends SportEvent> {
 		});
 	}
 
-	getPlayByPlay(boxScore: unknown): PlayByPlayEvent<T>[] | undefined {
+	getPlayByPlay(): PlayByPlayEvent<T>[] | undefined {
 		if (!this.active) {
 			return;
 		}
@@ -55,7 +58,6 @@ export abstract class PlayByPlayLoggerBase<T extends SportEvent> {
 		return [
 			{
 				type: "init",
-				boxScore,
 			},
 			...this.playByPlay,
 		];

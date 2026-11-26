@@ -3,30 +3,44 @@ import { player, trade } from "../index.ts";
 import { g, helpers } from "../../util/index.ts";
 import { processPlayerStats as processPlayerStats2 } from "../../util/processPlayerStats.ts";
 import type {
+	FormattedContract,
 	Player,
 	PlayerFiltered,
+	PlayerSalaryRow,
 	PlayerSeasonType,
 	PlayerStatAttr,
 	PlayerStatType,
 	PlayerFormatOptions,
+	CareerStatsScaledOptions,
 	TeamSeason,
 } from "../../../common/types.ts";
 import type { StatSumsExtra } from "../../../common/processPlayerStats.basketball.ts";
 import { idb } from "../../db/index.ts";
 import { bySport } from "../../../common/sportFunctions.ts";
 import { actualPhase } from "../../util/actualPhase.ts";
+import { getPayrollSeason } from "../../util/getPayrollSeason.ts";
 import { last } from "../../../common/utils.ts";
 import {
 	clausesEnabled,
 	isClauseActive,
 } from "../../core/player/clause.hockey.ts";
+import { getCurrentContract } from "../../../common/contracts.ts";
+import {
+	getContractSummary,
+	getRemainingContractSeasons,
+	isFlatContract,
+} from "../contract/index.ts";
 
 type PlayerFormatOptionsRequired = Required<
-	Omit<PlayerFormatOptions, "season" | "seasonRange" | "seasonType" | "tid">
+	Omit<
+		PlayerFormatOptions,
+		"season" | "seasonRange" | "seasonType" | "tid" | "careerStatsScaled"
+	>
 > & {
 	season?: number;
 	seasonRange?: [number, number];
 	tid?: number;
+	careerStatsScaled?: PlayerFormatOptions["careerStatsScaled"];
 
 	// Derived from seasonType
 	playoffs: boolean;
@@ -170,33 +184,146 @@ class AbbrevsCache {
 	}
 }
 
+type SalaryRow = Omit<PlayerSalaryRow, "payers"> & {
+	payers: Omit<PlayerSalaryRow["payers"][number], "abbrev">[];
+};
+
+// One row for each season of each contract, in thousands of dollars. For past seasons, the amount is what was paid. For current and future seasons, it's the contract amount.
+const getSalaryRows = (p: Player) => {
+	const season = g.get("season");
+	const phase = actualPhase();
+	const currentContract = getCurrentContract(p);
+
+	const rows: SalaryRow[] = [];
+	for (const contract of p.contracts) {
+		const { endedEarly } = contract;
+
+		// Team that will pay the rest of this contract, if any. For a contract that ended early, that's the team that released him, until it's fully paid.
+		let remainingTid: number | undefined;
+		if (endedEarly) {
+			remainingTid = endedEarly.tid;
+		} else if (contract === currentContract && p.tid >= 0) {
+			remainingTid = p.tid;
+		}
+
+		for (const [i, contractAmount] of contract.amounts.entries()) {
+			const rowSeason = contract.start + i;
+
+			// After a contract ends, its later seasons only matter if they were paid or are still owed, like for a released player
+			const endedBeforeSeason =
+				endedEarly !== undefined && rowSeason > endedEarly.season;
+			const hasPayments = contract.payments.some(
+				(payment) => payment.season === rowSeason,
+			);
+			if (endedBeforeSeason && !hasPayments && remainingTid === undefined) {
+				continue;
+			}
+
+			let type: PlayerSalaryRow["type"];
+			if (
+				rowSeason < season ||
+				(rowSeason === season && phase > PHASE.PLAYOFFS)
+			) {
+				type = "past";
+			} else if (
+				rowSeason === season ||
+				(rowSeason === season + 1 && phase > PHASE.PLAYOFFS)
+			) {
+				type = "current";
+			} else {
+				type = "future";
+			}
+
+			// After a player is released, only the team that released him pays this contract. Payments after a contract ended can only be from that, and while it's still owed, so is the season he was released in. Once it's fully paid, that season isn't labeled, since then it's unknown if the contract ended because he was released.
+			const releasedSeason =
+				endedBeforeSeason ||
+				(endedEarly?.tid !== undefined && rowSeason >= endedEarly.season);
+
+			const payers: SalaryRow["payers"] = contract.payments
+				.filter((payment) => payment.season === rowSeason)
+				.map((payment) => ({
+					tid: payment.tid,
+					amount: payment.amount,
+					released: releasedSeason,
+				}));
+			const paid = Math.sumPrecise(payers.map((payer) => payer.amount));
+
+			// For a contract that ended early with no team owing the rest of it, like when it was replaced by a new contract during the season, nobody will pay the rest, so like for past seasons only what was already paid counts
+			const onlyPaid =
+				type === "past" ||
+				(endedEarly !== undefined && remainingTid === undefined);
+
+			let amount;
+			if (onlyPaid) {
+				// Nothing was paid, like for an expiring contract in a league created after the season ended
+				if (payers.length === 0) {
+					continue;
+				}
+				amount = paid;
+			} else {
+				amount = contractAmount;
+
+				if (remainingTid !== undefined) {
+					const remaining = Math.max(0, amount - paid);
+					const payer = payers.find((payer) => payer.tid === remainingTid);
+					if (payer) {
+						payer.amount += remaining;
+					} else {
+						payers.push({
+							tid: remainingTid,
+							amount: remaining,
+							released: releasedSeason,
+						});
+					}
+				}
+			}
+
+			payers.sort((a, b) => b.amount - a.amount);
+
+			rows.push({
+				amount,
+				season: rowSeason,
+				type,
+				payers,
+			});
+		}
+	}
+
+	return rows;
+};
+
+// Total of all salaries, past and future, in thousands of dollars. Pass salaryRows if they were already computed.
+export const getSalariesTotal = (
+	p: Player,
+	salaryRows: SalaryRow[] = getSalaryRows(p),
+) => {
+	return Math.sumPrecise(salaryRows.map((row) => row.amount));
+};
+
 const processAttrs = (
 	output: any,
 	p: Player,
-	{
-		attrs,
-		fuzz,
-		numGamesRemaining,
-		season,
-		seasonRange,
-		tid,
-	}: PlayerFormatOptionsRequired,
+	{ attrs, fuzz, season, seasonRange, tid }: PlayerFormatOptionsRequired,
 	abbrevsCache: AbbrevsCache | undefined,
 ) => {
+	let salaryRowsCache: SalaryRow[] | undefined;
+	const getSalaryRowsCached = () => {
+		salaryRowsCache ??= getSalaryRows(p);
+		return salaryRowsCache;
+	};
+
+	// Millions of dollars
 	const getSalary = () => {
 		let total = 0;
 
-		for (const salary of p.salaries) {
+		for (const row of getSalaryRowsCached()) {
 			if (seasonRange !== undefined) {
-				if (
-					salary.season >= seasonRange[0] &&
-					salary.season <= seasonRange[1]
-				) {
-					total += salary.amount / 1000;
+				if (row.season >= seasonRange[0] && row.season <= seasonRange[1]) {
+					total += row.amount / 1000;
 				}
 			} else {
-				if (salary.season === season || season === undefined) {
-					total += salary.amount / 1000;
+				if (row.season === season || season === undefined) {
+					total += row.amount / 1000;
 				}
 			}
 		}
@@ -227,12 +354,10 @@ const processAttrs = (
 					p.ratings[0].fuzz,
 				);
 			}
-
-			// Inject abbrevs
-			output.draft.abbrev =
-				abbrevsCache?.get(output.draft.year, output.draft.tid) ?? "???";
-			output.draft.originalAbbrev =
-				abbrevsCache?.get(output.draft.year, output.draft.originalTid) ?? "???";
+		} else if (attr === "draftAbbrev") {
+			// Separate from "draft" so the abbrev lookup is only done when it's actually used
+			output.draftAbbrev =
+				abbrevsCache?.get(p.draft.year, p.draft.tid) ?? "???";
 		} else if (attr === "draftPosition") {
 			// Estimate pick number from draft round and pick. Would be better to store the real value
 			if (p.draft.round > 0 && p.draft.pick > 0) {
@@ -249,28 +374,49 @@ const processAttrs = (
 				seasonRange === undefined &&
 				(g.get("season") === season || season === undefined)
 			) {
-				output.contract = helpers.deepCopy(p.contract);
-				output.contract.amount /= 1000; // [millions of dollars]
-				if (p.contract.clause !== undefined) {
-					if (clausesEnabled()) {
-						output.contract.clauseActive = p.tid >= 0 && isClauseActive(p);
-					} else {
-						// Leftover clauses are inert when the setting is off, so don't show them
-						delete output.contract.clause;
-						delete output.contract.noTradeTids;
+				// No contract for a retired player, since showing his old one would look like he's still being paid
+				const summary = getContractSummary(p) ?? {
+					amount: 0,
+					exp: g.get("season"),
+				};
+				const contract: FormattedContract = {
+					...summary,
+					amount: summary.amount / 1000, // [millions of dollars]
+				};
+
+				// Contract demands are always flat
+				const currentContract = getCurrentContract(p);
+				if (currentContract) {
+					// Only the seasons from the payroll season on, which is what amount and exp describe. That also means a contract whose different amounts were all in past seasons is now flat.
+					const remaining = getRemainingContractSeasons(
+						currentContract,
+						getPayrollSeason(),
+					);
+					if (!isFlatContract(remaining)) {
+						contract.remainingSeasons = remaining.amounts.map((amount, i) => ({
+							season: remaining.start + i,
+							amount: amount / 1000, // [millions of dollars]
+						}));
 					}
 				}
+
+				if (contract.clause !== undefined) {
+					if (clausesEnabled()) {
+						contract.clauseActive = p.tid >= 0 && isClauseActive(p);
+					} else {
+						// Leftover clauses are inert when the setting is off, so don't show them
+						delete contract.clause;
+						delete contract.noTradeTids;
+					}
+				}
+
+				output.contract = contract;
 			} else {
 				output.contract = {
 					amount: getSalary(),
 					exp: season,
 				};
 			}
-		} else if (attr === "cashOwed") {
-			output.cashOwed =
-				(player.contractSeasonsRemaining(p.contract.exp, numGamesRemaining) *
-					p.contract.amount) /
-				1000; // [millions of dollars]
 		} else if (attr === "abbrev") {
 			output.abbrev = helpers.getAbbrev(p.tid);
 		} else if (attr === "hof") {
@@ -289,38 +435,24 @@ const processAttrs = (
 		} else if (attr === "salary") {
 			output.salary = getSalary();
 		} else if (attr === "lastSalary") {
-			const amount = p.salaries.at(-1)?.amount;
+			// Last season of his most recent contract
+			const amount = p.contracts.at(-1)?.amounts.at(-1);
 			output.lastSalary = amount === undefined ? undefined : amount / 1000;
 		} else if (attr === "salaries") {
-			const season = g.get("season");
-			const phase = actualPhase();
-			output.salaries = p.salaries.map((salary) => {
-				let type: "past" | "current" | "future";
-				if (
-					salary.season < season ||
-					(salary.season === season && phase > PHASE.PLAYOFFS)
-				) {
-					type = "past";
-				} else if (
-					salary.season === season ||
-					(salary.season === season + 1 && phase > PHASE.PLAYOFFS)
-				) {
-					type = "current";
-				} else {
-					type = "future";
-				}
-
-				return {
-					amount: salary.amount / 1000,
-					season: salary.season,
-					type,
-				};
-			});
+			const salaries: PlayerSalaryRow[] = getSalaryRowsCached().map((row) => ({
+				...row,
+				amount: row.amount / 1000,
+				payers: row.payers.map((payer) => ({
+					...payer,
+					abbrev:
+						abbrevsCache?.get(row.season, payer.tid) ??
+						helpers.getAbbrev(payer.tid),
+					amount: payer.amount / 1000,
+				})),
+			}));
+			output.salaries = salaries;
 		} else if (attr === "salariesTotal") {
-			output.salariesTotal = output.salaries.reduce(
-				(memo: number, salary: { amount: number }) => memo + salary.amount,
-				0,
-			);
+			output.salariesTotal = getSalariesTotal(p, getSalaryRowsCached()) / 1000;
 		} else if (attr === "name") {
 			output.name = `${p.firstName} ${p.lastName}`;
 		} else if (attr === "untradable") {
@@ -555,7 +687,7 @@ const processRatings = (
 					row.tid = tidTemp ?? tidTemp2;
 				}
 			} else if (attr === "ovrs" || attr === "pots") {
-				row[attr] = player.fuzzOvrs(pr[attr], pr.fuzz);
+				row[attr] = fuzz ? player.fuzzOvrs(pr[attr], pr.fuzz) : pr[attr];
 			} else if (
 				fuzz &&
 				attr !== "fuzz" &&
@@ -641,7 +773,40 @@ const filterForCareerStats = (
 	);
 };
 
+// How a stat is combined when summing stats rows. Only "normal" and "byPos" stats are totals, the others are rates or single game values
+type SumType =
+	| "tovpHack"
+	| "max"
+	| "byPos"
+	| "lng"
+	| "weightByMinutes"
+	| "normal";
+
+const getSumType = (attr: string): SumType => {
+	if (__SPORT === "basketball" && attr === "tovp") {
+		return "tovpHack";
+	}
+	if (attr.endsWith("Max")) {
+		return "max";
+	}
+	if (
+		player.stats.byPos?.includes(attr) ||
+		(__SPORT === "baseball" && attr === "rfld")
+	) {
+		return "byPos";
+	}
+	if (attr.endsWith("Lng")) {
+		return "lng";
+	}
+	if (weightByMinutes.has(attr)) {
+		return "weightByMinutes";
+	}
+	return "normal";
+};
+
 const sumCareerStats = (careerStats: any[], attr: string) => {
+	const sumType = getSumType(attr);
+
 	let info:
 		| {
 				type: "max";
@@ -660,20 +825,17 @@ const sumCareerStats = (careerStats: any[], attr: string) => {
 				value: [0, 0]; // Numberator and denominator of tovp formula
 		  };
 
-	if (__SPORT === "basketball" && attr === "tovp") {
+	if (sumType === "tovpHack") {
 		info = {
 			type: "tovpHack",
 			value: [0, 0],
 		};
-	} else if (attr.endsWith("Max")) {
+	} else if (sumType === "max") {
 		info = {
 			type: "max",
 			value: null,
 		};
-	} else if (
-		player.stats.byPos?.includes(attr) ||
-		(__SPORT === "baseball" && attr === "rfld")
-	) {
+	} else if (sumType === "byPos") {
 		info = {
 			type: "byPos",
 			value: [],
@@ -685,8 +847,8 @@ const sumCareerStats = (careerStats: any[], attr: string) => {
 		};
 	}
 
-	const weightAttrByMinutes = weightByMinutes.has(attr);
-	const lng = attr.endsWith("Lng");
+	const weightAttrByMinutes = sumType === "weightByMinutes";
+	const lng = sumType === "lng";
 
 	// Calculate values used for perGame and per36 averages, which is needed for historical stats where some seasons might not have had a stat collected. Like if you want career assists per game, and only 2 of the player's 5 seasons were after they started tracking assists, we need to know gp for only those 2 seasons
 	let extraForMissingValues:
@@ -777,6 +939,128 @@ const sumCareerStats = (careerStats: any[], attr: string) => {
 		value: outputValue,
 		extraForMissingValues,
 	};
+};
+
+type StatsRowsSum = {
+	statSums: any;
+	statSumsExtra: StatSumsExtra;
+};
+
+// Keys of stats rows that are not stats, so they are not summed
+const notSummedKeys = new Set([
+	"season",
+	"tid",
+	"yearsWithTeam",
+	"jerseyNumber",
+	"playoffs",
+]);
+
+// Sums stats rows into one row of raw stats, like for career totals. playoffs has the same value as in the rows being summed
+const sumStatsRows = (
+	rows: any[],
+	playoffs: boolean | "combined",
+): StatsRowsSum => {
+	const statSums: any = { playoffs };
+	const statSumsExtra: StatSumsExtra = {};
+
+	for (const attr of getAttrsToSum(rows)) {
+		if (!notSummedKeys.has(attr)) {
+			const sumInfo = sumCareerStats(rows, attr);
+
+			statSums[attr] = sumInfo.value;
+
+			if (sumInfo.extraForMissingValues) {
+				statSumsExtra[attr] = sumInfo.extraForMissingValues;
+			}
+		}
+	}
+
+	// Special case for some variables, weight by minutes
+	for (const attr of weightByMinutes) {
+		if (Object.hasOwn(statSums, attr)) {
+			if (statSumsExtra[attr]) {
+				const min = statSumsExtra[attr].min;
+				if (min === undefined) {
+					statSums[attr] = 0;
+				} else {
+					statSums[attr] /= min;
+				}
+			} else if (statSums.min > 0) {
+				statSums[attr] /= statSums.min;
+			} else {
+				statSums[attr] = 0;
+			}
+		}
+	}
+
+	return { statSums, statSumsExtra };
+};
+
+// playoffs value of stats rows for each season type
+const playoffsValues = {
+	regularSeason: false,
+	playoffs: true,
+	combined: "combined",
+} as const;
+
+// Raw stats rows with games played, grouped by team in order of each team's first row. Combined includes both regular season and playoffs rows.
+const groupRowsByTeam = (rows: any[], seasonType: PlayerSeasonType) => {
+	const rowsByTid = new Map<number, any[]>();
+	for (const row of rows) {
+		const seasonTypeMatches =
+			seasonType === "combined" || row.playoffs === playoffsValues[seasonType];
+		if (seasonTypeMatches && row.gp > 0) {
+			rowsByTid.getOrInsert(row.tid, []).push(row);
+		}
+	}
+
+	return Array.from(rowsByTid, ([tid, rows]) => ({ tid, rows }));
+};
+
+// Scales the totals in a sum of stats rows to a full season, leaving rates and single game values alone. Totals that are whole numbers stay whole numbers, so derived stats like IP and W-L records still make sense.
+const scaleToFullSeason = (
+	{ statSums, statSumsExtra }: StatsRowsSum,
+	{ gamesStats, fullSeasonGames }: CareerStatsScaledOptions,
+): StatsRowsSum => {
+	const games = Math.sumPrecise(gamesStats.map((stat) => statSums[stat] ?? 0));
+
+	// With no games played, all the totals are 0 anyway
+	const factor = games === 0 ? 0 : fullSeasonGames / games;
+
+	const scale = (value: number) => {
+		const scaled = value * factor;
+		return Number.isInteger(value) ? Math.round(scaled) : scaled;
+	};
+
+	const scaledStatSums: any = { ...statSums };
+	for (const [attr, value] of Object.entries(statSums)) {
+		if (notSummedKeys.has(attr)) {
+			continue;
+		}
+
+		const sumType = getSumType(attr);
+		if (sumType === "normal") {
+			scaledStatSums[attr] = scale(value as number);
+		} else if (sumType === "byPos") {
+			scaledStatSums[attr] = (value as (number | undefined)[]).map((x) =>
+				x === undefined ? undefined : scale(x),
+			);
+		}
+	}
+
+	// These are the gp and min used to compute per game and per minute stats, so they need to be scaled like gp and min
+	const scaledStatSumsExtra: StatSumsExtra = {};
+	for (const [attr, extra] of Object.entries(statSumsExtra)) {
+		scaledStatSumsExtra[attr] =
+			extra === undefined
+				? undefined
+				: {
+						gp: extra.gp === undefined ? undefined : scale(extra.gp),
+						min: extra.min === undefined ? undefined : scale(extra.min),
+					};
+	}
+
+	return { statSums: scaledStatSums, statSumsExtra: scaledStatSumsExtra };
 };
 
 const getPlayerStats = (
@@ -876,14 +1160,6 @@ const getPlayerStats = (
 		rowsToMerge: any[],
 		seasonType: "regularSeason" | "playoffs" | "combined",
 	) => {
-		// Aggregate annual stats and ignore other things
-		const ignoredKeys = new Set([
-			"season",
-			"tid",
-			"yearsWithTeam",
-			"playoffs",
-			"jerseyNumber",
-		]);
 		const statSums: any = {};
 
 		const rowsToMerge2 = filterForCareerStats(
@@ -893,7 +1169,7 @@ const getPlayerStats = (
 		);
 
 		for (const attr of getAttrsToSum(rowsToMerge)) {
-			if (!ignoredKeys.has(attr)) {
+			if (!notSummedKeys.has(attr)) {
 				statSums[attr] = sumCareerStats(rowsToMerge2, attr).value;
 			}
 		}
@@ -910,7 +1186,7 @@ const getPlayerStats = (
 		}
 
 		// Defaults from latest entry
-		for (const attr of ignoredKeys) {
+		for (const attr of notSummedKeys) {
 			if (attr === "tid" && mergeStats === "totAndTeams") {
 				// In combined mode, if all teams are the same (like same regular season and playoffs team), then keep the tid there
 				if (seasonType === "combined") {
@@ -1077,6 +1353,8 @@ const processStats = (
 		oldStats,
 		statType,
 		stats,
+		careerStatsByTeam,
+		careerStatsScaled,
 	}: PlayerFormatOptionsRequired,
 	keepWithNoStats: boolean,
 	abbrevsCache: AbbrevsCache | undefined,
@@ -1162,41 +1440,19 @@ const processStats = (
 		// Take last value, because unless mergeStats is enabled there could be multiple
 		output.stats = output.stats.at(-1);
 	} else if (season === undefined) {
-		// Aggregate annual stats and ignore other things
-		const ignoredKeys = new Set([
-			"season",
-			"tid",
-			"yearsWithTeam",
-			"jerseyNumber",
-			"playoffs",
-		]);
+		const processCareerStats = ({ statSums, statSumsExtra }: StatsRowsSum) =>
+			processPlayerStats(
+				p,
+				statSums,
+				stats,
+				statType,
+				keepWithNoStats,
+				"career",
+				undefined,
+				statSumsExtra,
+			);
 
-		// playoffs has the same value as in the rows being summed
-		const statSums = {
-			regularSeason: { playoffs: false } as any,
-			playoffs: { playoffs: true } as any,
-			combined: { playoffs: "combined" } as any,
-		};
-
-		const statSumsExtra = {
-			regularSeason: {} as StatSumsExtra,
-			playoffs: {} as StatSumsExtra,
-			combined: {} as StatSumsExtra,
-		};
-
-		const careerStatsFiltered = {
-			regularSeason: regularSeason
-				? filterForCareerStats(careerStats, "regularSeason", mergeStats)
-				: [],
-			playoffs: playoffs
-				? filterForCareerStats(careerStats, "playoffs", mergeStats)
-				: [],
-			combined: combined
-				? filterForCareerStats(careerStats, "combined", mergeStats)
-				: [],
-		};
-
-		const seasonTypes: ("regularSeason" | "playoffs" | "combined")[] = [];
+		const seasonTypes: PlayerSeasonType[] = [];
 		if (regularSeason) {
 			seasonTypes.push("regularSeason");
 		}
@@ -1207,78 +1463,55 @@ const processStats = (
 			seasonTypes.push("combined");
 		}
 
+		const careerStatsKeys = {
+			regularSeason: "careerStats",
+			playoffs: "careerStatsPlayoffs",
+			combined: "careerStatsCombined",
+		} as const;
+
+		if (careerStatsScaled !== undefined) {
+			output.careerStatsScaled = {};
+			for (const key of Object.keys(careerStatsScaled)) {
+				output.careerStatsScaled[key] = {};
+			}
+		}
+		if (careerStatsByTeam) {
+			output.careerStatsByTeam = {};
+		}
+
 		for (const seasonType of seasonTypes) {
-			for (const attr of getAttrsToSum(careerStatsFiltered[seasonType])) {
-				if (!ignoredKeys.has(attr)) {
-					const sumInfo = sumCareerStats(careerStatsFiltered[seasonType], attr);
+			const playoffsValue = playoffsValues[seasonType];
 
-					statSums[seasonType][attr] = sumInfo.value;
+			const sum = sumStatsRows(
+				filterForCareerStats(careerStats, seasonType, mergeStats),
+				playoffsValue,
+			);
+			output[careerStatsKeys[seasonType]] = processCareerStats(sum);
 
-					if (sumInfo.extraForMissingValues) {
-						statSumsExtra[seasonType][attr] = sumInfo.extraForMissingValues;
-					}
+			if (careerStatsScaled !== undefined) {
+				for (const [key, scaledOptions] of Object.entries(careerStatsScaled)) {
+					output.careerStatsScaled[key][seasonType] = processCareerStats(
+						scaleToFullSeason(sum, scaledOptions),
+					);
 				}
 			}
-		}
 
-		// Special case for some variables, weight by minutes
-		for (const attr of weightByMinutes) {
-			for (const seasonType of seasonTypes) {
-				const object = statSums[seasonType];
-				if (Object.hasOwn(object, attr)) {
-					if (statSumsExtra[seasonType][attr]) {
-						const min = statSumsExtra[seasonType][attr].min;
-						if (min === undefined) {
-							object[attr] = 0;
-						} else {
-							object[attr] /= min;
-						}
-					} else if (object.min > 0) {
-						object[attr] /= object.min;
-					} else {
-						object[attr] = 0;
-					}
-				}
+			if (careerStatsByTeam) {
+				output.careerStatsByTeam[seasonType] = groupRowsByTeam(
+					playerStatsInput,
+					seasonType,
+				).map(({ tid, rows }) => {
+					const numSeasons = new Set(rows.map((row) => row.season)).size;
+					const lastSeason = rows.at(-1)!.season;
+					return {
+						tid,
+						abbrev:
+							abbrevsCache?.get(lastSeason, tid) ?? helpers.getAbbrev(tid),
+						numSeasons,
+						stats: processCareerStats(sumStatsRows(rows, playoffsValue)),
+					};
+				});
 			}
-		}
-
-		if (regularSeason) {
-			output.careerStats = processPlayerStats(
-				p,
-				statSums.regularSeason,
-				stats,
-				statType,
-				keepWithNoStats,
-				"career",
-				undefined,
-				statSumsExtra.regularSeason,
-			);
-		}
-
-		if (playoffs) {
-			output.careerStatsPlayoffs = processPlayerStats(
-				p,
-				statSums.playoffs,
-				stats,
-				statType,
-				keepWithNoStats,
-				"career",
-				undefined,
-				statSumsExtra.playoffs,
-			);
-		}
-
-		if (combined) {
-			output.careerStatsCombined = processPlayerStats(
-				p,
-				statSums.combined,
-				stats,
-				statType,
-				keepWithNoStats,
-				"career",
-				undefined,
-				statSumsExtra.combined,
-			);
 		}
 	}
 };
@@ -1388,9 +1621,10 @@ const normalizeOptions = (
 		showDraftProspectRookieRatings = false,
 		fuzz = false,
 		oldStats = false,
-		numGamesRemaining = 0,
 		statType = "perGame",
 		mergeStats = "none",
+		careerStatsByTeam = false,
+		careerStatsScaled,
 	} = optionsInput;
 
 	if (mergeStats === "totAndTeams" && season !== undefined) {
@@ -1419,9 +1653,10 @@ const normalizeOptions = (
 		showRetired,
 		fuzz,
 		oldStats,
-		numGamesRemaining,
 		statType,
 		mergeStats,
+		careerStatsByTeam,
+		careerStatsScaled,
 	};
 };
 
@@ -1431,16 +1666,18 @@ const getAbbrevsNeeded = ({
 	ratings,
 	stats,
 }: PlayerFormatOptionsRequired) => {
-	const draft = attrs.includes("draft");
+	const draftAbbrev = attrs.includes("draftAbbrev");
 	const latestTransaction = attrs.includes("latestTransaction");
+	const salaries = attrs.includes("salaries");
 
 	// Ratings uses the tid from stats, so have ratings and stats both trigger a stats check
 	const stats2 = ratings.includes("abbrev") || stats.includes("abbrev");
 
 	return {
-		any: draft || latestTransaction || stats2,
-		draft,
+		any: draftAbbrev || latestTransaction || salaries || stats2,
+		draftAbbrev,
 		latestTransaction,
+		salaries,
 		stats: stats2,
 	};
 };
@@ -1471,7 +1708,6 @@ const getAbbrevsNeeded = ({
  * @param {boolean=} options.showRetired If true (default false), then players with no ratings for the current season are still returned, with either 0 for every rating and a blank array for skills (retired players) or future ratings (draft prospects). This is currently only used for the watch list, so retired players (and future draft prospects!) can still be watched.
  * @param {boolean=} options.fuzz When true (default false), noise is added to any returned ratings based on the fuzz variable for the given season (default: false); any user-facing rating should use true, any non-user-facing rating should use false.
  * @param {boolean=} options.oldStats When true (default false), stats from the previous season are displayed if there are no stats for the current season. This is currently only used for the free agents list, so it will either display stats from this season if they exist, or last season if they don't.
- * @param {number=} options.numGamesRemaining If the "cashOwed" attr is requested, options.numGamesRemaining is used to calculate how much of the current season's contract remains to be paid. This is used for buying out players.
  * @param {string=} options.statType What type of stats to return, 'perGame', 'per36', or 'totals' (default is 'perGame).
  * @return {Object|Array.<Object>} Filtered player object or array of filtered player objects, depending on the first argument.
  */
@@ -1489,10 +1725,18 @@ export const formatAll = async <Options extends PlayerFormatOptions>(
 	if (abbrevsNeeded.any) {
 		abbrevsCache = new AbbrevsCache();
 		for (const p of players) {
-			if (abbrevsNeeded.draft) {
-				for (const tid of [p.draft.tid, p.draft.originalTid]) {
-					abbrevsCache.add(p.draft.year, tid);
+			if (abbrevsNeeded.salaries) {
+				for (const contract of p.contracts) {
+					for (const payment of contract.payments) {
+						if (payment.tid >= 0) {
+							abbrevsCache.add(payment.season, payment.tid);
+						}
+					}
 				}
+			}
+
+			if (abbrevsNeeded.draftAbbrev) {
+				abbrevsCache.add(p.draft.year, p.draft.tid);
 			}
 
 			if (abbrevsNeeded.latestTransaction) {
@@ -1534,9 +1778,11 @@ export const loadAbbrevs = async (optionsInput: PlayerFormatOptions) => {
 		return;
 	}
 
-	// Draft and latest transaction abbrevs can be from any season
+	// Draft, latest transaction, and salaries abbrevs can be from any season
 	const onlyOneSeason =
-		!abbrevsNeeded.draft && !abbrevsNeeded.latestTransaction;
+		!abbrevsNeeded.draftAbbrev &&
+		!abbrevsNeeded.latestTransaction &&
+		!abbrevsNeeded.salaries;
 
 	const abbrevsCache = new AbbrevsCache();
 	await abbrevsCache.loadAll(onlyOneSeason ? options.season : undefined);

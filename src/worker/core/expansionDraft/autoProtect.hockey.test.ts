@@ -27,7 +27,7 @@ beforeEach(async () => {
 		p.born.year = g.get("season") - 30;
 		return p;
 	});
-	players[4]!.contract.clause = "NMC";
+	players[4]!.contractDemand!.clause = "NMC";
 
 	await resetCache({ players });
 });

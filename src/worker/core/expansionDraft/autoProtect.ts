@@ -20,7 +20,7 @@ const autoProtect = async (tid: number): Promise<number[]> => {
 	}
 
 	const players = await idb.cache.players.indexGetAll("playersByTid", tid);
-	const maxNumCanProtext = Math.max(
+	const maxNumCanProtect = Math.max(
 		Math.min(
 			expansionDraft.numProtectedPlayers,
 			players.length - expansionDraft.numPerTeam,
@@ -37,7 +37,7 @@ const autoProtect = async (tid: number): Promise<number[]> => {
 		"valueFuzz",
 		"desc",
 	)
-		.slice(0, Math.max(0, maxNumCanProtext - nmcPids.length))
+		.slice(0, Math.max(0, maxNumCanProtect - nmcPids.length))
 		.map((p) => p.pid);
 	return [...nmcPids, ...pids];
 };

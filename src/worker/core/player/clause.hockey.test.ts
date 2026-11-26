@@ -38,7 +38,17 @@ const makePlayer = ({
 			gp,
 			playoffs: false,
 		})),
-		contract: { amount: 4000, exp, clause },
+		tid: 0,
+		contracts: [
+			{
+				type: "freeAgent",
+				start: SEASON,
+				amounts: Array(Math.max(1, exp - SEASON + 1)).fill(4000),
+				payments: [],
+				clause,
+			},
+		],
+		exp,
 		value: valueNoPot,
 		valueNoPot,
 		draft: { year: draftYear },
@@ -90,7 +100,7 @@ describe("isClauseActive", () => {
 });
 
 describe("genClauseDemand", () => {
-	const demand = (p: any) => genClauseDemand(p, { exp: p.contract.exp }, POOL);
+	const demand = (p: any) => genClauseDemand(p, { exp: p.exp }, POOL);
 
 	test("tiers follow the value percentile", () => {
 		assert.strictEqual(demand(makePlayer({ valueNoPot: 95 })), "NMC");

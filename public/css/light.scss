@@ -358,11 +358,6 @@ a.god-mode.active {
 	}
 }
 
-.dashboard-controls {
-	padding-top: 0 !important;
-	padding-bottom: 0 !important;
-}
-
 .dashboard-play-loading {
 	animation: oscillate-bg 1.5s infinite;
 }
@@ -379,14 +374,6 @@ a.god-mode.active {
 	100% {
 		background-color: lighten($success, 8);
 	}
-}
-
-.negotiation-team-years {
-	width: 110px;
-}
-
-.negotiation-team-amount {
-	width: 180px;
 }
 
 // A <button> that looks like the bare icon inside it. Defined before .help-icon and .watch so their colors take precedence.
@@ -985,9 +972,6 @@ tr.table-warning:hover > td {
 	outline: none;
 }
 
-.cursor-default {
-	cursor: default;
-}
 .cursor-pointer {
 	cursor: pointer;
 }
@@ -1061,7 +1045,8 @@ tr.table-warning:hover > td {
 	font-size: 13px;
 
 	option {
-		color: #000;
+		background-color: $white;
+		color: $black;
 	}
 }
 @include media-breakpoint-up(md) {
@@ -1414,13 +1399,6 @@ button.fast-forward {
 	height: 52px;
 }
 
-.SortableHelper {
-	display: flex;
-}
-.SortableHelper button {
-	white-space: nowrap;
-}
-
 @include media-breakpoint-up(sm) {
 	.border-radius-top-sm-0 {
 		border-top-left-radius: 0 !important;
@@ -1558,11 +1536,13 @@ $sticky-cols: (
 );
 
 @each $class, $col-num in $sticky-cols {
+	// .sticky-divider is for a footer cell spanning multiple columns, ending with the last sticky column
 	table.#{$class} {
 		// Add space for box-shadow - $table-cell-padding-x + 2px
 		tr {
 			td:nth-child(#{$col-num}),
-			th:nth-child(#{$col-num}) {
+			th:nth-child(#{$col-num}),
+			th.sticky-divider {
 				padding-right: 10px;
 			}
 		}
@@ -1570,7 +1550,8 @@ $sticky-cols: (
 		// :before because :after conflicts with sort arrows from datatable.scss
 		tr {
 			td:nth-child(#{$col-num}),
-			th:nth-child(#{$col-num}) {
+			th:nth-child(#{$col-num}),
+			th.sticky-divider {
 				&:before {
 					box-shadow: 0px 0px 0px 1px $border-color;
 					content: " ";
@@ -1587,7 +1568,8 @@ $sticky-cols: (
 		// Add space for box-shadow - $table-cell-padding-x + 2px
 		tr {
 			td:nth-child(#{$col-num}),
-			th:nth-child(#{$col-num}) {
+			th:nth-child(#{$col-num}),
+			th.sticky-divider {
 				padding-right: 6px;
 			}
 		}
@@ -1600,7 +1582,8 @@ $sticky-cols: (
 					td:nth-child(#{$i}),
 					th:nth-child(#{$i}) {
 						position: sticky;
-						// left: 157px; will be set by JS
+						// Set by useStickyXX
+						left: var(--sticky-left-#{$i});
 						z-index: 10;
 
 						// Not sure why this was needed, but it broke sortable handle background colors
@@ -1649,6 +1632,11 @@ table.sticky-iv {
 			background-color: inherit !important;
 		}
 	}
+}
+
+// Table cell containing a .stretched-link. :where() keeps the specificity low, so sticky columns still get position: sticky, which also contains the stretched link.
+:where(td, th).stretched-link-cell {
+	position: relative;
 }
 
 .standings-name {

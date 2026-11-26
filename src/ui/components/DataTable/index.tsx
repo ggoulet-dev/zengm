@@ -10,7 +10,7 @@ import {
 } from "react";
 import Controls from "./Controls.tsx";
 import CustomizeColumns from "./CustomizeColumns.tsx";
-import Footer, { type FooterRow } from "./Footer.tsx";
+import { Footer, type FooterRow } from "./Footer.tsx";
 import Header from "./Header.tsx";
 import Info from "./Info.tsx";
 import Row from "./Row.tsx";
@@ -20,10 +20,12 @@ import getSearchVal from "./getSearchVal.tsx";
 import getSortVal from "./getSortVal.tsx";
 import { ResponsiveTableWrapper } from "../ResponsiveTableWrapper.tsx";
 import { helpers } from "../../util/helpers.ts";
-import type { SortOrder, SortType } from "../../../common/types.ts";
+import type { Col, SortOrder, SuperCol } from "../../../common/types.ts";
+
+export type { Col, SuperCol };
 import { arrayMove } from "@dnd-kit/sortable";
 import updateSortBys, { type SortEvent } from "./updateSortBys.ts";
-import useStickyXX from "./useStickyXX.ts";
+import { useStickyXX } from "./useStickyXX.ts";
 import { useDataTableState } from "./useDataTableState.ts";
 import { processRows } from "./processRows.ts";
 import { useBulkSelectRows, type SelectedRows } from "./useBulkSelectRows.ts";
@@ -42,24 +44,6 @@ import { downloadFile } from "../../util/downloadFile.ts";
 import { safeLocalStorage } from "../../util/safeLocalStorage.ts";
 
 export type SortBy = [number, SortOrder];
-
-export type Col = {
-	classNames?: any; // Just header
-	desc?: string;
-	noSearch?: boolean;
-	sortSequence?: ReadonlyArray<SortOrder>;
-	sortType?: SortType;
-	searchType?: SortType;
-	title: string;
-	titleReact?: ReactNode;
-	width?: string;
-};
-
-export type SuperCol = {
-	colspan: number;
-	desc?: string;
-	title: ReactNode;
-};
 
 type Season = number | "career";
 
@@ -207,7 +191,7 @@ export const DataTable = <Type extends MetadataType = undefined>({
 				`If you enable sortableRows, you must also enable hideAllControls`,
 			);
 		}
-		if (!hideAllControls) {
+		if (pagination) {
 			throw new Error(
 				`If you enable sortableRows, you cannot enable pagination`,
 			);
@@ -414,7 +398,9 @@ export const DataTable = <Type extends MetadataType = undefined>({
 		state,
 	});
 	const numRowsFiltered = processedRows.length;
-	const start = 1 + (state.currentPage - 1) * state.perPage;
+	const numPages = Math.max(1, Math.ceil(numRowsFiltered / state.perPage));
+	const currentPage = Math.min(state.currentPage, numPages);
+	const start = 1 + (currentPage - 1) * state.perPage;
 	let end = start + state.perPage - 1;
 
 	if (end > processedRows.length) {
@@ -461,7 +447,7 @@ export const DataTable = <Type extends MetadataType = undefined>({
 		sortBys: state.sortBys,
 	};
 
-	const { stickyClass, tableRef } = useStickyXX(
+	const { stickyClass, stickyCols, tableRef } = useStickyXX(
 		state.stickyCols,
 		showBulkSelectCheckboxes,
 	);
@@ -521,7 +507,11 @@ export const DataTable = <Type extends MetadataType = undefined>({
 					})}
 				</tbody>
 				{sortableRows ? <MyDragOverlay /> : null}
-				<Footer colOrder={colOrderFiltered} footer={footer} />
+				<Footer
+					colOrder={colOrderFiltered}
+					footer={footer}
+					stickyCols={stickyCols}
+				/>
 			</table>
 		</DataTableContext>
 	);
@@ -677,7 +667,7 @@ export const DataTable = <Type extends MetadataType = undefined>({
 								start={start}
 							/>
 							<Pagination
-								currentPage={state.currentPage}
+								currentPage={currentPage}
 								numRows={numRowsFiltered}
 								onClick={handlePagination}
 								perPage={state.perPage}

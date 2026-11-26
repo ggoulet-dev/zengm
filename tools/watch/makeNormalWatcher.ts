@@ -9,7 +9,7 @@ export const makeNormalWatcher = ({
 	watchFiles,
 	ignored,
 }: {
-	build: (sport: Sport, signal: AbortSignal) => void;
+	build: (sport: Sport, signal: AbortSignal) => Promise<void>;
 	outFilename: string;
 	watchFiles: string | string[];
 	ignored?: (path: string) => boolean;

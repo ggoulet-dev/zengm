@@ -1,4 +1,4 @@
-import type { Col } from "../ui/components/DataTable/index.tsx";
+import type { Col } from "./types.ts";
 import { bySport } from "./sportFunctions.ts";
 
 type ColTemp = Omit<Col, "title"> & {
@@ -3401,6 +3401,11 @@ const cols: {
 		sortType: "number",
 		title: "Playoffs",
 	},
+	"Playoff Odds": {
+		desc: "Chance of Making the Playoffs",
+		sortSequence: ["desc", "asc"],
+		sortType: "number",
+	},
 	Playoffs: {},
 	Pos: {
 		desc: "Position",
@@ -3548,6 +3553,11 @@ const cols: {
 	},
 	"Three-Point Winner": {
 		desc: "Three-Point Contest Winner",
+	},
+	"Title Odds": {
+		desc: "Chance of Winning the Title",
+		sortSequence: ["desc", "asc"],
+		sortType: "number",
 	},
 	Titles: {
 		desc: "Championships Won",

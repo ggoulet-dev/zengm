@@ -35,10 +35,10 @@ const genRoster = (tid: number, age: number, ovr: number) =>
 		p.valueNoPot = ovr;
 		p.valueFuzz = ovr;
 		p.valueNoPotFuzz = ovr;
-		p.contract.amount = 2000;
+		p.contractDemand!.amount = 2000;
 
 		// Not expiring - only the star tests the RFA path
-		p.contract.exp = g.get("season") + 2;
+		p.contractDemand!.exp = g.get("season") + 2;
 
 		return p;
 	});
@@ -88,8 +88,8 @@ beforeAll(async () => {
 	star.valueNoPot = 75;
 	star.valueFuzz = 75;
 	star.valueNoPotFuzz = 75;
-	star.contract.amount = 950;
-	star.contract.exp = g.get("season");
+	star.contractDemand!.amount = 950;
+	star.contractDemand!.exp = g.get("season");
 	star.stats = [1, 2, 3].map((i) => ({
 		season: g.get("season") - i,
 		gp: 80,
@@ -185,8 +185,8 @@ test("an RFA at an already-covered position is not tendered, just released to UF
 	surplus.valueNoPot = 50;
 	surplus.valueFuzz = 50;
 	surplus.valueNoPotFuzz = 50;
-	surplus.contract.amount = 4000;
-	surplus.contract.exp = g.get("season");
+	surplus.contractDemand!.amount = 4000;
+	surplus.contractDemand!.exp = g.get("season");
 	surplus.stats = [1, 2, 3].map((i) => ({
 		season: g.get("season") - i,
 		gp: 80,
@@ -207,8 +207,8 @@ test("an RFA at an already-covered position is not tendered, just released to UF
 		p.valueNoPot = 60;
 		p.valueFuzz = 60;
 		p.valueNoPotFuzz = 60;
-		p.contract.amount = 2000;
-		p.contract.exp = g.get("season") + 2;
+		p.contractDemand!.amount = 2000;
+		p.contractDemand!.exp = g.get("season") + 2;
 		return p;
 	});
 

@@ -10,6 +10,7 @@ import { season, team } from "../core/index.ts";
 import { idb } from "../db/index.ts";
 import { g } from "../util/index.ts";
 import { defineView } from "../util/defineView.ts";
+import { isAllStarGame, isTradeDeadline } from "../../common/specialGames.ts";
 
 export const formatScheduleForEditor = (
 	scheduleRaw: ScheduleGameWithoutKey[],
@@ -39,16 +40,14 @@ export const formatScheduleForEditor = (
 				};
 			}),
 		...scheduleRaw.map((game) => {
-			const isAllStarGame = game.homeTid === -1 && game.awayTid === -2;
-			if (isAllStarGame) {
+			if (isAllStarGame(game.homeTid, game.awayTid)) {
 				return {
 					type: "allStarGame" as const,
 					...game,
 				};
 			}
 
-			const isTradeDeadline = game.homeTid === -3 && game.awayTid === -3;
-			if (isTradeDeadline) {
+			if (isTradeDeadline(game.homeTid, game.awayTid)) {
 				return {
 					type: "tradeDeadline" as const,
 					...game,
@@ -87,7 +86,7 @@ export default defineView({
 
 			const teams = await team.getFormattedAll({
 				attrs: ["tid"],
-				seasonAttrs: ["abbrev", "region", "name", "tid", "cid", "did"],
+				seasonAttrs: ["abbrev", "region", "name", "cid", "did"],
 				season: g.get("season"),
 				active: true,
 			});
@@ -95,7 +94,6 @@ export default defineView({
 			let canRegenerateSchedule = g.get("phase") === PHASE.REGULAR_SEASON;
 			if (canRegenerateSchedule) {
 				const teams = await team.getFormattedAll({
-					attrs: ["tid"],
 					stats: ["gp"],
 					season: g.get("season"),
 				});

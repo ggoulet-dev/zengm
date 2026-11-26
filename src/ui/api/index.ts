@@ -12,13 +12,16 @@ import type {
 import { crossTabEmitter } from "../util/crossTabEmitter.ts";
 import { ads } from "../util/ads.ts";
 import { analyticsEvent } from "../util/analyticsEvent.ts";
-import { autoPlayDialog } from "../util/autoPlayDialog.tsx";
-import { confirmDeleteAllLeagues } from "../util/confirmDeleteAllLeagues.tsx";
 import { requestPersistentStorage } from "../util/requestPersistentStorage.tsx";
-import { confirm } from "../util/confirm.tsx";
+import {
+	rememberedGraphParamsKeys,
+	type RememberedGraphParams,
+	type RememberedGraphParamsPage,
+} from "../../common/rememberedGraphParams.ts";
 import { safeLocalStorage } from "../util/safeLocalStorage.ts";
 import Bugsnag from "@bugsnag/browser";
 import { registerGlobal } from "../../common/registerGlobal.ts";
+import { confirm } from "../util/confirm.tsx";
 
 const initAds = (type: "accountChecked" | "uiRendered") => {
 	ads.setLoadingDone(type);
@@ -123,14 +126,28 @@ const bugsnagNotify = (
 	});
 };
 
+const getRememberedGraphParams = (
+	page: RememberedGraphParamsPage,
+): RememberedGraphParams | undefined => {
+	const json = safeLocalStorage.getItem(rememberedGraphParamsKeys[page]);
+	if (json === null) {
+		return undefined;
+	}
+	try {
+		return JSON.parse(json);
+	} catch {
+		return undefined;
+	}
+};
+
 const api = {
 	analyticsEvent,
-	autoPlayDialog,
 	bugsnagNotify,
+	// Hockey: an AI offer sheet on the user's RFA comes up mid-simulation, so the match decision can't be asked in the UI beforehand
 	confirm,
-	confirmDeleteAllLeagues,
 	crossTabEmit,
 	deleteGames,
+	getRememberedGraphParams,
 	initAds,
 	initGold,
 	mergeGames,

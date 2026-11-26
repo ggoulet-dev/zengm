@@ -1,6 +1,7 @@
 import { g, helpers } from "../../util/index.ts";
 import { last } from "../../../common/utils.ts";
 import type { Player, PlayerWithoutKey } from "../../../common/types.ts";
+import { getContractDemand } from "../contract/index.ts";
 
 // NHL Group 2 RFA rules: a player with an expiring contract is restricted unless
 // he is 27+ or has 7+ accrued seasons (40 GP for skaters, 30 for goalies).
@@ -22,10 +23,7 @@ export const RFA_AI_RESIGN_PROB_PER_DAY = 0.15;
 
 export const rfaEnabled = () => __SPORT === "hockey" && g.get("rfa");
 
-type PlayerLean = Pick<
-	Player,
-	"born" | "ratings" | "stats" | "rfaTid" | "contract" | "value"
->;
+type PlayerLean = Pick<Player, "born" | "ratings" | "stats" | "rfaTid">;
 
 export const countAccruedSeasons = (p: PlayerLean) => {
 	const threshold =
@@ -90,8 +88,9 @@ export const getRfaRightsTid = (
 // asking price drops to bridge-deal territory.
 export const tenderQualifyingOffer = (p: PlayerWithoutKey, tid: number) => {
 	p.rfaTid = tid;
-	p.contract.amount = helpers.bound(
-		helpers.roundContract(p.contract.amount * RFA_DEMAND_FACTOR),
+	const contractDemand = getContractDemand(p);
+	contractDemand.amount = helpers.bound(
+		helpers.roundContract(contractDemand.amount * RFA_DEMAND_FACTOR),
 		g.get("minContract"),
 		g.get("maxContract"),
 	);

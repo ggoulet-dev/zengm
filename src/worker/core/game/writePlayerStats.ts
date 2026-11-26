@@ -1,7 +1,7 @@
 import { PHASE } from "../../../common/constants.ts";
 import { finances, player } from "../index.ts";
 import { idb } from "../../db/index.ts";
-import { g, helpers, local, lock, logEvent } from "../../util/index.ts";
+import { g, helpers, local, logEvent, sim } from "../../util/index.ts";
 import type { Conditions, GameResults, Player } from "../../../common/types.ts";
 import stats from "../player/stats.ts";
 import { statsRowIsCurrent } from "../player/statsRowIsCurrent.ts";
@@ -12,6 +12,7 @@ import { randInt } from "../../../common/random.ts";
 import { processPlayerStats } from "../../util/processPlayerStats.ts";
 import { applySuspension, rollSuspensionGames } from "./suspension.hockey.ts";
 import { getActualPlayThroughInjuries } from "./loadTeams.ts";
+import { isAllStarGame } from "../../../common/specialGames.ts";
 
 export const P_FATIGUE_DAILY_REDUCTION = 20;
 
@@ -283,7 +284,7 @@ const writePlayerStats = async (
 	const playersToSave = new Set<Player>();
 
 	for (const result of results) {
-		const allStarGame = result.team[0].id === -1 && result.team[1].id === -2;
+		const allStarGame = isAllStarGame(result.team[0].id, result.team[1].id);
 
 		// Hockey only - major penalties can draw supplemental discipline (suspensions)
 		const majorPenaltiesByPid = new Map<number, string[]>();
@@ -454,7 +455,7 @@ const writePlayerStats = async (
 					}
 				}
 
-				const hasFeat = player.checkStatisticalFeat(
+				const hasFeat = await player.checkStatisticalFeat(
 					p.id,
 					t.id,
 					p,
@@ -577,7 +578,7 @@ const writePlayerStats = async (
 					ratingsLoss = output.ratingsLoss;
 
 					if (output.stopPlay && !stopPlay) {
-						await lock.set("stopGameSim", true);
+						sim.requestStop();
 						stopPlay = true;
 					}
 				}

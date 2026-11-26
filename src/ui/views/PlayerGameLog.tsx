@@ -10,6 +10,7 @@ import type { DataTableRow } from "../components/DataTable/index.tsx";
 import clsx from "clsx";
 import { InjuryIcon } from "../components/InjuryIcon.tsx";
 import { useLocal } from "../util/local.ts";
+import { isAllStarTid } from "../../common/specialGames.ts";
 
 type DecisionPlayer = {
 	w: number;
@@ -150,7 +151,7 @@ const PlayerGameLog = ({
 	bestPos,
 	customMenu,
 	jerseyNumberInfos,
-	numGamesPlayoffSeires,
+	numGamesPlayoffSeries,
 	player,
 	randomDebutsForeverPids,
 	retired,
@@ -213,7 +214,7 @@ const PlayerGameLog = ({
 	]);
 
 	const makeRow = (game: (typeof gameLog)[number], i: number): DataTableRow => {
-		const allStarGame = game.tid === -1 || game.tid === -2;
+		const allStarGame = isAllStarTid(game.tid);
 
 		return {
 			key: i,
@@ -294,7 +295,7 @@ const PlayerGameLog = ({
 
 	// Add separators to playoff series when there is one more than a single game
 	let striped;
-	if (numGamesPlayoffSeires.some((numGames) => numGames > 1)) {
+	if (numGamesPlayoffSeries.some((numGames) => numGames > 1)) {
 		striped = false;
 
 		let prevOppTid;

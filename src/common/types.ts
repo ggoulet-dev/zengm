@@ -288,7 +288,7 @@ type TradeEventAsset =
 	| {
 			pid: number;
 			name: string;
-			contract: PlayerContract;
+			contract: FlatContractInfo;
 			ratingsIndex: number;
 			statsIndex: number;
 	  }
@@ -363,7 +363,7 @@ export type EventBBGMWithoutKey =
 			// These three will only be undefined in legacy events
 			phase?: Phase;
 			score?: number;
-			contract?: PlayerContract;
+			contract?: FlatContractInfo;
 
 			// Never defined, just for TypeScript
 			dpids?: number[];
@@ -734,7 +734,7 @@ export type GameAttributesLeague = {
 					number,
 					{
 						tid: number;
-						contract: PlayerContract;
+						contract: FlatContractInfo;
 						injury: PlayerInjury;
 					}
 				>;
@@ -901,15 +901,6 @@ export type League = {
 	imgURL?: string; // Should contain imgURLSmall if it exists
 };
 
-export type Locks = {
-	drafting: boolean;
-	gameSim: boolean;
-	newPhase: boolean;
-	stopGameSim: boolean;
-};
-
-export type LockName = "drafting" | "newPhase" | "gameSim" | "stopGameSim";
-
 export type LogEventType =
 	| "achievement"
 	| "ageFraud"
@@ -1050,6 +1041,8 @@ export type Option = {
 	keyboardShortcut?: keyof KeyboardShortcuts["playMenu"];
 };
 
+export type GamePrediction = "probability" | "spread";
+
 export type Options = {
 	fullNames?: boolean;
 	phaseChangeRedirects: Phase[];
@@ -1090,6 +1083,7 @@ export type LocalStateUI = {
 		teams: [LocalStateUIGameTeam, LocalStateUIGameTeam];
 	}[];
 	fullNames: boolean;
+	gamePrediction: GamePrediction;
 	gold?: boolean;
 	keyboardShortcuts: KeyboardShortcutsLocal;
 	leagueCreation?: {
@@ -1145,13 +1139,45 @@ export type PhaseReturn = {
 
 export type ContractClause = "NTC" | "MNTC" | "NMC";
 
-export type PlayerContract = {
+// A flat contract, the same amount every season through exp. This is used for contract demands (what a player is asking for), and for snapshots of contracts in events and trades. Signed contracts are Contract objects in p.contracts.
+export type FlatContractInfo = {
 	amount: number;
 	exp: number;
-	clause?: ContractClause; // Hockey; while a free agent this is his demand, like amount and exp
-	noTradeTids?: number[]; // M-NTC only: teams he refuses a trade to; generated at signing, follows the player
-	rookie?: true; // If present, this is a rookie contract. Could be either a rookie scale auto sign, or negotiated.
-	rookieResign?: true; // Should only be present during re-signing phase for guys re-signing after rookie contracts, otherwise can't identify if previous contract was a rookie contract cause it's overwritten!
+	rookie?: true; // If present, this is (or signing it would make) a rookie contract. Could be either a rookie scale auto sign, or negotiated.
+	clause?: ContractClause; // Hockey: on a contract demand, the clause he asks for
+	noTradeTids?: number[]; // Hockey: only on the summary of a signed M-NTC contract, never on a demand
+};
+
+// "unknown" is for contracts where the type can't be determined, like contracts migrated from before contracts were tracked, or a rookie contract with an extension merged into it.
+export type ContractType = "rookie" | "reSign" | "freeAgent" | "unknown";
+
+export type ContractPayment = {
+	season: number;
+	tid: number; // PLAYER.DOES_NOT_EXIST if unknown, like for payments migrated from before contracts were tracked
+	amount: number;
+};
+
+// When a contract ended before it was fully paid, like when a player retires or is released. Why it ended is tracked elsewhere, like p.retiredYear or a "release" event.
+export type ContractEndedEarly = {
+	season: number;
+	phase: Phase;
+
+	// Team that released the player, which still owes the rest of the contract. Deleted once the contract is fully paid, so p.owedByTids only has teams that still owe something. After that, payments say which team paid.
+	tid?: number;
+};
+
+export type Contract = {
+	type: ContractType;
+
+	// The "freeAgent" or "reSigned" event for this signing, which says when and by which team it was signed. Undefined if there is none, like for rookie contracts (see p.draft instead), real players' contracts, contracts that came with a league file or imported player, and contracts created in Customize Player. The event can also be missing if old events were deleted.
+	eid?: number;
+
+	start: number; // First season paid
+	amounts: number[]; // One per season, so exp = start + amounts.length - 1
+	payments: ContractPayment[]; // Actually paid, added to every game
+	endedEarly?: ContractEndedEarly;
+	clause?: ContractClause; // Hockey
+	noTradeTids?: number[]; // Hockey, M-NTC only: teams he refuses a trade to, generated at signing
 };
 
 export type PlayerFeatWithoutKey = {
@@ -1181,6 +1207,7 @@ export type PlayerInjury = {
 	score?: number;
 };
 
+// Only for legacy league files and the migration from before contracts were tracked
 type PlayerSalary = {
 	amount: number;
 	season: number;
@@ -1241,9 +1268,15 @@ export type PlayerWithoutKey<PlayerRatings = MinimalPlayerRatings> = {
 		loc: string;
 	};
 	college: string;
-	contract: PlayerContract & {
-		temp?: true; // Used only on import
+
+	// What the player is asking for. Defined for free agents, draft prospects, and players on a team who need a new contract (unsigned draft picks, or expiring contracts while re-signing).
+	contractDemand?: FlatContractInfo & {
+		temp?: true; // Used only during league creation, to mark demands that need to be normalized
 	};
+
+	// Every contract the player signed, oldest first. If he's on a team, his current contract is the last one, unless it ended early.
+	contracts: Contract[];
+
 	customMoodItems?: {
 		amount: number;
 		text: string;
@@ -1293,6 +1326,10 @@ export type PlayerWithoutKey<PlayerRatings = MinimalPlayerRatings> = {
 	note?: string;
 	noteBool?: 1; // Keep in sync with note - for indexing
 	numDaysFreeAgent: number;
+
+	// Teams that released this player and still owe him money, from endedEarly.tid of his contracts. This is only so the database can index players who are still owed, since IndexedDB can't index inside p.contracts. Missing if nobody owes him. Update with updateOwedByTids whenever endedEarly.tid changes.
+	owedByTids?: number[];
+
 	pid?: number;
 	pos?: string; // Only in players from custom league files
 	ptModifier: number;
@@ -1303,7 +1340,6 @@ export type PlayerWithoutKey<PlayerRatings = MinimalPlayerRatings> = {
 	// Hockey RFA: team holding this restricted free agent's rights (set when a qualifying offer is tendered, deleted when the player signs)
 	rfaTid?: number;
 	rosterOrder: number;
-	salaries: PlayerSalary[];
 	srID?: string;
 	stats: PlayerStats[];
 	statsTids: number[];
@@ -1370,6 +1406,15 @@ export type Player<PlayerRatings = MinimalPlayerRatings> = {
 	pid: number;
 } & PlayerWithoutKey<PlayerRatings>;
 
+// Contract info in the format from before p.contracts (league DB version 75). This can still be in league files, player exports, and real players data.
+export type LegacyPlayerContractInfo = {
+	contract?: FlatContractInfo & {
+		rookieResign?: true;
+		temp?: true;
+	};
+	salaries?: PlayerSalary[];
+};
+
 export type PlayerStatType = "per36" | "perGame" | "totals";
 
 // For keys present in multiple sports, the value type is the union of the types from each sport
@@ -1394,29 +1439,19 @@ type PlayerAllKeys = {
 	[K in PlayerKey]: Player[K];
 };
 
-type PlayerAttrsPlus<Contract = Player["contract"]> = Omit<
+type PlayerAttrsPlus<Contract = FlatContractInfo> = Omit<
 	PlayerAllKeys,
-	| "contract"
-	| "diedYear"
-	| "draft"
-	| "hof"
-	| "jerseyNumber"
-	| "ratings"
-	| "salaries"
-	| "stats"
-	| "watch"
+	"diedYear" | "draft" | "hof" | "jerseyNumber" | "ratings" | "stats" | "watch"
 > & {
 	abbrev: string;
 	age: number;
 	ageAtDeath: number | null;
-	cashOwed: number;
 	contract: Contract;
 	diedYear: number | null;
 	draft: Player["draft"] & {
-		abbrev: string;
 		age: number;
-		originalAbbrev: string;
 	};
+	draftAbbrev: string;
 	draftPosition: number;
 	experience: number;
 	hof: boolean;
@@ -1429,17 +1464,28 @@ type PlayerAttrsPlus<Contract = Player["contract"]> = Omit<
 	numBrothers: number;
 	numFathers: number;
 	numSons: number;
-	salaries: {
-		amount: number;
-		season: number;
-		type: "past" | "current" | "future";
-	}[];
+	salaries: PlayerSalaryRow[];
 	salariesTotal: number;
 	salary: number;
 	untradable: boolean;
 	watch: number;
 };
 export type PlayerAttr = keyof PlayerAttrsPlus;
+
+// One row per season of each contract, for the player page
+export type PlayerSalaryRow = {
+	amount: number; // Paid for past seasons, contracted for current and future seasons
+	season: number;
+	type: "past" | "current" | "future";
+
+	// Teams that paid for this season (past), or are expected to pay (current/future), with the largest first. tid is PLAYER.DOES_NOT_EXIST (abbrev "DNE") if unknown, like for salaries from before this was tracked.
+	payers: {
+		tid: number;
+		abbrev: string;
+		amount: number;
+		released: boolean;
+	}[];
+};
 
 // Rating keys from all sports, like RATINGS
 export type PlayerRatingKey =
@@ -1500,6 +1546,12 @@ export type PlayerStatsTables = Record<
 		stats: (PlayerStatAttr | "pos")[];
 
 		superCols?: SuperCol[];
+
+		// Show career totals scaled to a full season, which is when the sum of gamesStats is fullSeasonFraction * numGames
+		scaledCareer?: {
+			gamesStats: PlayerStatAttr[];
+			fullSeasonFraction: number;
+		};
 	}
 >;
 
@@ -1535,9 +1587,22 @@ export type PlayerFormatOptions = {
 	showRetired?: boolean;
 	fuzz?: boolean;
 	oldStats?: boolean;
-	numGamesRemaining?: number;
 	statType?: PlayerStatType;
 	mergeStats?: "none" | "totOnly" | "totAndTeams";
+
+	// With no season, also return career stats for each team, in careerStatsByTeam
+	careerStatsByTeam?: boolean;
+
+	// With no season, also return career stats scaled to a full season, in careerStatsScaled under the same keys
+	careerStatsScaled?: Readonly<Record<string, CareerStatsScaledOptions>>;
+};
+
+export type CareerStatsScaledOptions = {
+	// Stats that add up to the number of games played, like gpPit and gsPit for pitchers
+	gamesStats: Readonly<PlayerStatAttr[]>;
+
+	// Total of gamesStats in a full season
+	fullSeasonGames: number;
 };
 
 // Is SeasonType one of the values in the seasonType option? Distributes over unions, so if seasonType is a union of single values (like "playoffs" | "regularSeason"), the result is boolean because it's not known which one it is
@@ -1602,15 +1667,25 @@ type CareerStatsKey<
 				: { [K in Key]?: Row }
 			: { [K in Key]?: Row };
 
+// A contract for showing in the UI. amount (what the player is paid this season, in millions of dollars) and exp are a summary of it, which is all most of the UI needs.
+export type FormattedContract = FlatContractInfo & {
+	clauseActive?: boolean; // Hockey
+	// Breakdown of the summary by season, from this season through exp (amounts in millions of dollars). Only present if the amounts are different in different seasons, since otherwise the summary already describes the contract.
+	remainingSeasons?: {
+		season: number;
+		amount: number;
+	}[];
+};
+
 // With seasonRange and no season, contract is the sum of salaries in the range, with exp set to the (undefined) season
 type PlayerContractFiltered<
 	Season extends number | undefined,
 	SeasonRange extends [number, number] | undefined,
 > = [SeasonRange] extends [undefined]
-	? Player["contract"]
+	? FormattedContract
 	: [Season] extends [number]
-		? Player["contract"]
-		: Omit<Player["contract"], "exp"> & { exp: number | undefined };
+		? FormattedContract
+		: Omit<FlatContractInfo, "exp"> & { exp: number | undefined };
 
 type PlayerAttrsPart<
 	Attrs extends Readonly<PlayerAttr[]>,
@@ -1642,6 +1717,65 @@ type PlayerStatsSingleUndefined<
 		? never
 		: undefined;
 
+// Present if that season type was requested, optional if that's ambiguous
+type SeasonTypeKey<
+	Key extends PlayerSeasonType,
+	Value,
+	Flag extends boolean,
+> = [Flag] extends [false]
+	? unknown
+	: [Flag] extends [true]
+		? { [K in Key]: Value }
+		: { [K in Key]?: Value };
+
+type CareerStatsBySeasonType<
+	Stats extends Readonly<PlayerStatAttr[]>,
+	Playoffs extends boolean,
+	RegularSeason extends boolean,
+	Combined extends boolean,
+> = SeasonTypeKey<
+	"regularSeason",
+	PlayerCareerStatsRow<Stats, false>,
+	RegularSeason
+> &
+	SeasonTypeKey<"playoffs", PlayerCareerStatsRow<Stats, true>, Playoffs> &
+	SeasonTypeKey<"combined", PlayerCareerStatsRow<Stats, "combined">, Combined>;
+
+type CareerStatsTeam<Row> = {
+	tid: number;
+	abbrev: string;
+	numSeasons: number;
+	stats: Row;
+};
+
+type CareerStatsByTeamBySeasonType<
+	Stats extends Readonly<PlayerStatAttr[]>,
+	Playoffs extends boolean,
+	RegularSeason extends boolean,
+	Combined extends boolean,
+> = SeasonTypeKey<
+	"regularSeason",
+	CareerStatsTeam<PlayerCareerStatsRow<Stats, false>>[],
+	RegularSeason
+> &
+	SeasonTypeKey<
+		"playoffs",
+		CareerStatsTeam<PlayerCareerStatsRow<Stats, true>>[],
+		Playoffs
+	> &
+	SeasonTypeKey<
+		"combined",
+		CareerStatsTeam<PlayerCareerStatsRow<Stats, "combined">>[],
+		Combined
+	>;
+
+// Whether an option was requested, or boolean if that's ambiguous
+type OptionRequested<Option> = [Option] extends [undefined]
+	? false
+	: undefined extends Option
+		? boolean
+		: true;
+
 type PlayerStatsPart<
 	Stats extends Readonly<PlayerStatAttr[]>,
 	Season extends number | undefined,
@@ -1651,6 +1785,8 @@ type PlayerStatsPart<
 	Combined extends boolean,
 	ShowNoStats extends boolean,
 	ShowRookies extends boolean,
+	CareerStatsByTeam extends boolean,
+	CareerStatsScaled extends PlayerFormatOptions["careerStatsScaled"],
 > = {
 	stats: Season extends number
 		? RowOrRows<
@@ -1676,6 +1812,21 @@ type PlayerStatsPart<
 		PlayerCareerStatsRow<Stats, "combined">,
 		Season,
 		Combined
+	> &
+	CareerStatsKey<
+		"careerStatsByTeam",
+		CareerStatsByTeamBySeasonType<Stats, Playoffs, RegularSeason, Combined>,
+		Season,
+		CareerStatsByTeam
+	> &
+	CareerStatsKey<
+		"careerStatsScaled",
+		Record<
+			keyof NonNullable<CareerStatsScaled>,
+			CareerStatsBySeasonType<Stats, Playoffs, RegularSeason, Combined>
+		>,
+		Season,
+		OptionRequested<CareerStatsScaled>
 	>;
 
 // If it's not known whether attrs/ratings/stats were requested (like the type includes undefined), then its properties are optional
@@ -1691,6 +1842,8 @@ type PlayerFilteredInner<
 	Combined extends boolean,
 	ShowNoStats extends boolean,
 	ShowRookies extends boolean,
+	CareerStatsByTeam extends boolean,
+	CareerStatsScaled extends PlayerFormatOptions["careerStatsScaled"],
 > = ([Attrs] extends [undefined]
 	? unknown
 	: [Attrs] extends [Readonly<PlayerAttr[]>]
@@ -1715,7 +1868,9 @@ type PlayerFilteredInner<
 					RegularSeason,
 					Combined,
 					ShowNoStats,
-					ShowRookies
+					ShowRookies,
+					CareerStatsByTeam,
+					CareerStatsScaled
 				>
 			: Partial<
 					PlayerStatsPart<
@@ -1726,7 +1881,9 @@ type PlayerFilteredInner<
 						RegularSeason,
 						Combined,
 						ShowNoStats,
-						ShowRookies
+						ShowRookies,
+						CareerStatsByTeam,
+						CareerStatsScaled
 					>
 				>);
 
@@ -1736,9 +1893,8 @@ type PlayerFormatOptionValue<
 	Key extends keyof PlayerFormatOptions,
 	Default,
 > = Key extends keyof Options
-	?
-			| Exclude<Options[Key], undefined>
-			| (undefined extends Options[Key] ? Default : never)
+	? | Exclude<Options[Key], undefined>
+		| (undefined extends Options[Key] ? Default : never)
 	: Default;
 
 type PlayerFilteredWithSeasonType<
@@ -1755,7 +1911,9 @@ type PlayerFilteredWithSeasonType<
 	SeasonTypeIncluded<SeasonTypeOption, "regularSeason">,
 	SeasonTypeIncluded<SeasonTypeOption, "combined">,
 	PlayerFormatOptionValue<Options, "showNoStats", false>,
-	PlayerFormatOptionValue<Options, "showRookies", false>
+	PlayerFormatOptionValue<Options, "showRookies", false>,
+	PlayerFormatOptionValue<Options, "careerStatsByTeam", false>,
+	PlayerFormatOptionValue<Options, "careerStatsScaled", undefined>
 >;
 
 // Output of player.formatAll for a given set of options
@@ -1970,26 +2128,16 @@ export type ContractInfo = {
 	pos: string;
 	injury: PlayerInjury;
 	jerseyNumber: string | undefined;
-	amount: number;
+	amount: number; // Current amount, as counted in payroll
 	exp: number;
+
+	// Amount for each season, starting with start
+	start: number;
+	amounts: number[];
+
 	released: boolean;
 	watch: number;
-	// Hockey farm system: player is on the minor-league roster (buried-contract cap relief applies)
-	farm?: boolean;
-};
-
-export type ReleasedPlayerWithoutKey = {
-	rid?: number;
-	pid: number;
-	tid: number;
-	contract: {
-		amount: number;
-		exp: number;
-	};
-};
-
-export type ReleasedPlayer = ReleasedPlayerWithoutKey & {
-	rid: number;
+	farm?: boolean; // Hockey: buried-contract relief applies. Never set for a released player
 };
 
 export type ScheduleGameWithoutKey = {
@@ -2016,6 +2164,24 @@ export type SortType =
 	| "record"
 	| "string"
 	| "pos";
+
+export type Col = {
+	classNames?: any; // Just header
+	desc?: string;
+	noSearch?: boolean;
+	sortSequence?: ReadonlyArray<SortOrder>;
+	sortType?: SortType;
+	searchType?: SortType;
+	title: string;
+	titleReact?: ReactNode;
+	width?: string;
+};
+
+export type SuperCol = {
+	colspan: number;
+	desc?: string;
+	title: ReactNode;
+};
 
 export type Team = {
 	tid: number;
@@ -2163,7 +2329,6 @@ import type {
 } from "./types.hockey.ts";
 import type { REAL_DRAFT_RATINGS, TIEBREAKERS } from "./constants.ts";
 import type { TitleBarDropdown } from "../ui/components/Dropdown.tsx";
-import type { SuperCol } from "../ui/components/DataTable/index.tsx";
 import type { LookingForState } from "../ui/views/TradingBlock/useLookingForState.ts";
 import type { ALWAYS_WRAP } from "../worker/core/league/loadGameAttributes.ts";
 import type {
